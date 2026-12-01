@@ -80,20 +80,21 @@ async function loadAll(){
   saveCache();
 }
 
-// ---------- one-time upgrade: 15 → 17 items (16 Sahibinden, 17 Endeksa) ----------
-const scoreFormula = r => `=IF(COUNTA(C${r}:R${r},U${r}:V${r})=0,"",COUNTIF(C${r}:D${r},"Y")+COUNTIF(C${r}:D${r},"N/A")+COUNTIF(G${r}:M${r},"Y")+COUNTIF(G${r}:M${r},"N/A")+COUNTIF(P${r}:R${r},"Y")+COUNTIF(P${r}:R${r},"N/A")+COUNTIF(U${r}:V${r},"Y")+COUNTIF(U${r}:V${r},"N/A")+IF(N(E${r})>=TouchTarget,1,0)+IF(N(F${r})>=1,1,0)+IF(AND(N${r}<>"",O${r}<>""),1,0))`;
+// ---------- one-time upgrades: 15 → 17 items (16 Sahibinden, 17 Endeksa, U-V), 17 → 18 (18 SHIFT, W) ----------
+const scoreFormula = r => `=IF(COUNTA(C${r}:R${r},U${r}:${LAST_COL}${r})=0,"",COUNTIF(C${r}:D${r},"Y")+COUNTIF(C${r}:D${r},"N/A")+COUNTIF(G${r}:M${r},"Y")+COUNTIF(G${r}:M${r},"N/A")+COUNTIF(P${r}:R${r},"Y")+COUNTIF(P${r}:R${r},"N/A")+COUNTIF(U${r}:${LAST_COL}${r},"Y")+COUNTIF(U${r}:${LAST_COL}${r},"N/A")+IF(N(E${r})>=TouchTarget,1,0)+IF(N(F${r})>=1,1,0)+IF(AND(N${r}<>"",O${r}<>""),1,0))`;
 async function upgradeDaily(){
-  if((S.dailyWidth || 0) >= 22) return false;
+  if((S.dailyWidth || 0) >= DAILY_WIDTH) return false;
   $("syncLbl").textContent = "Excel yeni maddeler için güncelleniyor…";
-  for(let i = S.dailyWidth; i < 22; i++) await graph(`${WB}/tables/tblDaily/columns/add`, {method:"POST", body:{index:i, name:DAILY_EXTRA_HEADERS[i-20]}});
+  for(let i = S.dailyWidth; i < DAILY_WIDTH; i++) await graph(`${WB}/tables/tblDaily/columns/add`, {method:"POST", body:{index:i, name:DAILY_EXTRA_HEADERS[i-20]}});
   const top = ROWS_START, last = S.dailyLast;
-  await patchRange("DailyChecklist", `S${top-1}`, {values:[["Score (/17)"]]});
+  await patchRange("DailyChecklist", `S${top-1}`, {values:[[`Score (/${SCORE_MAX})`]]});   // renaming the header updates tblDaily[Score (...)] references in Weekly
   const f = []; for(let r = top; r <= last; r++) f.push([scoreFormula(r)]);
   await patchRange("DailyChecklist", `S${top}:S${last}`, {formulas:f});
-  try{ await graph(`${WB}/worksheets('DailyChecklist')/range(address='U${top}:V${last}')/dataValidation`, {method:"PATCH", body:{rule:{list:{inCellDropDown:true, source:"=Lists!$D$5:$D$7"}}}}); }catch(_){}
-  try{ await patchRange("DailyChecklist", "A2", {values:[["Score 1 point per item. Y = done, N = not done, N/A = not scheduled today (counts as done). Touches/Appointments/Energy/Mood: enter numbers. Items 16-17 (Sahibinden, Endeksa) are in columns U-V. Target: 14+ of 17."]]}); }catch(_){}
+  for(const r of Object.values(S.rows.weekly || {})) await patchRange("Weekly", `C${r}:G${r}`, {formulas:[weeklyFormulas(r)]});   // re-point to the renamed Score column
+  try{ await graph(`${WB}/worksheets('DailyChecklist')/range(address='U${top}:${LAST_COL}${last}')/dataValidation`, {method:"PATCH", body:{rule:{list:{inCellDropDown:true, source:"=Lists!$D$5:$D$7"}}}}); }catch(_){}
+  try{ await patchRange("DailyChecklist", "A2", {values:[[`Score 1 point per item. Y = done, N = not done, N/A = not scheduled today (counts as done). Touches/Appointments/Energy/Mood: enter numbers. Items 16-18 (Sahibinden, Endeksa, SHIFT) are in columns U-${LAST_COL}. Target: ${S.ST}+ of ${SCORE_MAX}.`]]}); }catch(_){}
   try{ const t = await graph(`${WB}/worksheets('Lists')/range(address='G5')?$select=values`); if(Number(t.values[0][0]) === 12) await patchRange("Lists", "G5", {values:[[14]]}); }catch(_){}
-  try{ await patchRange("ReadMe", "B7", {values:[["17-item daily checklist, Mon–Sat (16 Sahibinden Listings, 17 Endeksa Alerts added 2026-10-18 in columns U-V). Key: Date. Score calculates automatically."]]}); }catch(_){}
+  try{ await patchRange("ReadMe", "B7", {values:[[`${SCORE_MAX}-item daily checklist, Mon–Sat (16 Sahibinden Listings, 17 Endeksa Alerts added 2026-10-18; 18 SHIFT added 2026-12-01, Tue/Fri/Sat, 16-week program to 2027-03-20). Key: Date. Score calculates automatically.`]]}); }catch(_){}
   return true;
 }
 
@@ -102,19 +103,20 @@ const patchRange = (sheet, addr, body) => graph(`${WB}/worksheets('${sheet}')/ra
 async function writeDay(iso){
   const v = S.daily[iso] || {};
   let r = S.rows.daily[iso];
-  if(!r){ await graph(`${WB}/tables/tblDaily/rows/add`, {method:"POST", body:{values:[[serial(iso)].concat(Array((S.dailyWidth || 22) - 1).fill(""))]}}); await loadDaily(); S.daily[iso] = v; r = S.rows.daily[iso];
+  if(!r){ await graph(`${WB}/tables/tblDaily/rows/add`, {method:"POST", body:{values:[[serial(iso)].concat(Array((S.dailyWidth || DAILY_WIDTH) - 1).fill(""))]}}); await loadDaily(); S.daily[iso] = v; r = S.rows.daily[iso];
     await patchRange("DailyChecklist", `B${r}`, {formulas:[[`=TEXT(A${r},"ddd")`]]});
     await patchRange("DailyChecklist", `S${r}`, {formulas:[[scoreFormula(r)]]}); }
   const cell = it => v[it.k] === undefined ? "" : v[it.k];
   await patchRange("DailyChecklist", `C${r}:R${r}`, {values:[CORE_ITEMS.map(cell)]});
-  await patchRange("DailyChecklist", `T${r}:V${r}`, {values:[[v.notes || ""].concat(EXTRA_ITEMS.map(cell))]});
+  const ex = EXTRA_ITEMS.slice(0, Math.max(0, (S.dailyWidth || DAILY_WIDTH) - 20)), endCol = String.fromCharCode(84 + ex.length);
+  await patchRange("DailyChecklist", `T${r}:${endCol}${r}`, {values:[[v.notes || ""].concat(ex.map(cell))]});
 }
+const weeklyFormulas = r => { const D = "tblDaily[Date]", A = `A${r}`; return [`=SUMIFS(tblDaily[03 Touches ('#)],${D},">="&${A},${D},"<"&${A}+7)`, `=SUMIFS(tblDaily[04 Appointments ('#)],${D},">="&${A},${D},"<"&${A}+7)`, `=IFERROR(ROUND(AVERAGEIFS(tblDaily[Score (/${SCORE_MAX})],${D},">="&${A},${D},"<"&${A}+7),1),"")`, `=COUNTIFS(${D},">="&${A},${D},"<"&${A}+7,tblDaily[Score (/${SCORE_MAX})],">="&ScoreTarget)`, `=COUNTIFS(${D},">="&${A},${D},"<"&${A}+7,tblDaily[08 Diet & Water],"Y")`]; };
 async function writeWeek(mon){
   const w = S.weekly[mon] || {};
   let r = S.rows.weekly[mon];
   if(!r){ await graph(`${WB}/tables/tblWeekly/rows/add`, {method:"POST", body:{values:[[serial(mon)].concat(Array(9).fill(""))]}}); await loadWeekly(); S.weekly[mon] = w; r = S.rows.weekly[mon];
-    const D = "tblDaily[Date]", A = `A${r}`;
-    await patchRange("Weekly", `C${r}:G${r}`, {formulas:[[`=SUMIFS(tblDaily[03 Touches ('#)],${D},">="&${A},${D},"<"&${A}+7)`, `=SUMIFS(tblDaily[04 Appointments ('#)],${D},">="&${A},${D},"<"&${A}+7)`, `=IFERROR(ROUND(AVERAGEIFS(tblDaily[Score (/17)],${D},">="&${A},${D},"<"&${A}+7),1),"")`, `=COUNTIFS(${D},">="&${A},${D},"<"&${A}+7,tblDaily[Score (/17)],">="&ScoreTarget)`, `=COUNTIFS(${D},">="&${A},${D},"<"&${A}+7,tblDaily[08 Diet & Water],"Y")`]]}); }
+    await patchRange("Weekly", `C${r}:G${r}`, {formulas:[weeklyFormulas(r)]}); }
   await patchRange("Weekly", `B${r}`, {values:[[w.weight ?? ""]]});
   await patchRange("Weekly", `H${r}:J${r}`, {values:[[w.listings ?? "", w.action || "", w.notes || ""]]});
 }

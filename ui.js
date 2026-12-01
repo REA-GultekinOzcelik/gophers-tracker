@@ -32,6 +32,7 @@ function naDefaults(iso){
   const dow = parseISO(iso).getDay(), out = {};
   if(dow === 6){ out.i02 = "N/A"; }
   if(dow === 2 || dow === 5 || dow === 6) out.i11 = "N/A";
+  if(!(dow === 2 || dow === 5 || dow === 6) || !shiftWeek(iso)) out.i18 = "N/A";
   if(isLodgeThursday(iso)){ out.i06 = "N/A"; out.i10 = "N/A"; }
   return out;
 }
@@ -39,6 +40,7 @@ const naReason = (k, iso) => {
   const dow = parseISO(iso).getDay();
   if(k === "i02" && dow === 6) return "Cumartesi";
   if(k === "i11" && [2,5,6].includes(dow)) return "Bugün yok";
+  if(k === "i18") return shiftWeek(iso) ? ([2,5,6].includes(dow) ? "" : "Bugün yok") : "Program dışı";
   if((k === "i06" || k === "i10") && isLodgeThursday(iso)) return "Lodge";
   return "";
 };
@@ -65,7 +67,9 @@ function renderScore(){
 }
 function itemHTML(it){
   const v = shownVal(it.k), reason = naReason(it.k, S.sel);
-  const head = `<div><div class="lbl"><span class="no">${it.n}</span>${esc(it.l)}${reason && v==="N/A" ? `<span class="auto">N/A · ${reason}</span>` : ""}</div><div class="hint">${esc(it.h)}</div></div>`;
+  const sw = it.k === "i18" ? shiftWeek(S.sel) : null;
+  const hint = sw ? `Hafta ${sw.w}/${sw.n} · ${sw.t} (${sw.p}) · Çıktı: ${sw.o}` : it.h;
+  const head = `<div><div class="lbl"><span class="no">${it.n}</span>${esc(it.l)}${reason && v==="N/A" ? `<span class="auto">N/A · ${reason}</span>` : ""}</div><div class="hint">${esc(hint)}</div></div>`;
   if(it.t === "num"){
     const tgt = it.k === "touch" ? S.TT : 1, n = Number(v||0), has = v !== undefined && v !== "" && v !== null;
     return `<div class="item">${head.replace("</div><div class=\"hint\">", `${has?`<span class="target ${n>=tgt?"ok":"lo"}">hedef ${tgt}${it.k==="appt"?"+":""}</span>`:""}</div><div class="hint">`)}<div class="step" data-k="${it.k}"><button type="button" data-d="-1" aria-label="Azalt">−</button><input class="num" type="number" inputmode="numeric" min="0" id="in_${it.k}" value="${has?n:""}" aria-label="${esc(it.l)}">${it.k==="touch"?`<button type="button" class="plus5" data-d="5">+5</button>`:""}<button type="button" data-d="1" aria-label="Artır">+</button></div></div>`;
@@ -374,6 +378,17 @@ function renderW(){
   const H = 120;
   $("wChart").innerHTML = st.ds.map((d,i) => { const sc = st.scores[i], h = sc===""?4:Math.max(4, sc/SCORE_MAX*H); return `<div class="col"><span class="cv num">${sc===""?"":sc}</span><div class="stick ${sc===""?"none":(sc>=S.ST?"ok":"")}" style="height:${h}px"></div><span class="cl">${DOW_TR[parseISO(d).getDay()]}</span></div>`; }).join("")
     + `<div class="tline" style="bottom:${S.ST/SCORE_MAX*H + 22}px"></div><div class="tlab" style="bottom:${S.ST/SCORE_MAX*H + 22}px">hedef ${S.ST}</div>`;
+  const sw = shiftWeek(mon), box = $("wShift");
+  if(box){
+    box.hidden = !sw;
+    if(sw){
+      const done = weekDates(mon).filter(d => (S.daily[d]||{}).i18 === "Y").length;
+      box.innerHTML = `<div class="actions"><h2>SHIFT · Hafta ${sw.w}/${sw.n}</h2><span class="sub num">${done}/3 oturum</span></div>`
+        + `<div><b>${esc(sw.t)}</b> <span class="sub">(${esc(sw.p)})</span></div>`
+        + `<div class="sub"><b>Sistemine uyarla:</b> ${esc(sw.a)}</div>`
+        + `<div class="sub"><b>Haftanın çıktısı:</b> ${esc(sw.o)}</div>`;
+    }
+  }
   const w = S.weekly[mon] || {};
   $("wWeight").value = w.weight ?? ""; $("wList").value = w.listings ?? ""; $("wAction").value = w.action || ""; $("wNotes").value = w.notes || "";
   $("wSaved").textContent = "";
