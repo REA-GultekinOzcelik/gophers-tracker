@@ -837,9 +837,13 @@ function calc(d){
   return {AF,BJ,BK,BL,BM,BN,BO,BQ,BR};
 }
 const FORMULA={AF:r=>`IFERROR(AC${r}*(AD${r}+AE${r}),"")`,BJ:r=>`AF${r}`,BK:r=>`IFERROR(BJ${r}*BA${r},0)`,BL:r=>`IFERROR(BJ${r}*BE${r},0)`,BM:r=>`IFERROR(BJ${r}*BI${r},0)`,BN:r=>`BK${r}+BL${r}+BM${r}`,BO:r=>`BJ${r}-BN${r}`,BQ:r=>`BO${r}*BP${r}`,BR:r=>`BO${r}-BQ${r}`,F:r=>`IFERROR(D${r}*E${r},"")`,I:r=>`IFERROR(F${r}*H${r},"")`,
-  L:r=>`IFERROR(1/(1/LOOKUP(2,1/(CRM[Contact name]=$A${r}),CRM[Date])),"")`,
-  M:r=>`IFERROR(LOOKUP(2,1/(CRM[Contact name]=$A${r}),CRM[Next Action Type])&"","")`,
-  N:r=>`IFERROR(1/(1/LOOKUP(2,1/(CRM[Contact name]=$A${r}),CRM[Next Action Date])),"")`};
+  L:r=>`IFERROR(1/(1/LOOKUP(2,1/${leadHit(r)},CRM[Date])),"")`,
+  M:r=>`IFERROR(LOOKUP(2,1/${leadHit(r)},CRM[Next Action Type])&"","")`,
+  N:r=>`IFERROR(1/(1/LOOKUP(2,1/${leadHit(r)},CRM[Next Action Date])),"")`};
+// a CRM row belongs to lead row r when the name matches OR the last 10 phone digits match
+// (names on the lead page are sometimes written differently than in the CRM)
+function digitsF(x){ return `RIGHT(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(${x}," ",""),"(",""),")",""),"-",""),"+",""),10)`; }
+function leadHit(r){ return `(((CRM[Contact name]=$A${r})+(LEN($B${r})>=10)*(${digitsF("CRM[Telephone]&\"\"")}=${digitsF("$B"+r)}))>0)`; }
 // Lead sayfası (🎯 Fırsat Takip): L/M/N follow the person's latest CRM record
 const FIRSAT_LIVE=[["L","Son Görüşme"],["M","Sonraki Aksiyon"],["N","Aksiyon Tarihi"]];
 async function ensureFirsatLeadCols(){
@@ -853,7 +857,12 @@ async function ensureFirsatLeadCols(){
     try{ await graph(`${ws}/range(address='L2:N2')/format/font`,{method:"PATCH",body:{bold:true}}); }catch(e){ if(e && e.code==="redirect") throw e; }
     const last=START.firsat+599;
     for(const c of ["L","N"]){ try{ await graph(`${ws}/range(address='${c}${START.firsat}:${c}${last}')`,{method:"PATCH",body:{numberFormat:Array(last-START.firsat+1).fill(["dd.mm.yyyy"])}}); }catch(e){ if(e && e.code==="redirect") throw e; } }
-    for(const r of rows){ await graph(`${ws}/range(address='L${r}:N${r}')`,{method:"PATCH",body:{formulas:[[ "="+FORMULA.L(r), "="+FORMULA.M(r), "="+FORMULA.N(r) ]]}}); }
+  }
+  // (re)write the live formulas on every lead row once per session, so older rows get the latest matching rule
+  if(rows.length){
+    const r0=Math.min(...rows), r1=Math.max(...rows);
+    const f=[]; for(let r=r0;r<=r1;r++) f.push(rows.includes(r)?["="+FORMULA.L(r),"="+FORMULA.M(r),"="+FORMULA.N(r)]:[null,null,null]);
+    await graph(`${ws}/range(address='L${r0}:N${r1}')`,{method:"PATCH",body:{formulas:f}});
   }
   S.firsatColsOk=true;
 }
@@ -968,7 +977,7 @@ function showFirsatCalc(){
   const d=readMod("firsat"); const c=firsatCalc(d);
   const f=$("firsat_F"); if(f) f.textContent=d.D?fmtTL(c.F):"—";
   const i=$("firsat_I"); if(i) i.textContent=d.D?fmtTL(c.I):"—";
-  const ct=S.contacts.get(norm(d.A||"")), last=ct?ct.last||{}:{};
+  const ct=leadContact(d), last=ct?ct.last||{}:{};
   const l=$("firsat_L"); if(l) l.textContent=ct&&ct.lastDate?tr(ct.lastDate):"—";
   const m=$("firsat_M"); if(m) m.textContent=last.na||"—";
   const nn=$("firsat_N"); if(nn) nn.textContent=last.nd?tr(last.nd):"—";
@@ -1045,7 +1054,8 @@ function renderModList(mod){
   ).join("") || `<div class="empty">Kayıt yok.</div>`;
   if(mod==="firsat") renderFirsatSummary();
 }
-function leadNext(d){ const ct=S.contacts.get(norm(d.A||"")); const l=ct?ct.last||{}:{}; return l.nd?("Sonraki: "+(l.na||"aksiyon")+" "+tr(l.nd)):""; }
+function leadContact(d){ const c=S.contacts.get(norm(d.A||"")); if(c) return c; const pk=phoneKey(d.B||""); return pk ? [...S.contacts.values()].find(x=>x.pk===pk)||null : null; }
+function leadNext(d){ const ct=leadContact(d); const l=ct?ct.last||{}:{}; return l.nd?("Sonraki: "+(l.na||"aksiyon")+" "+tr(l.nd)):""; }
 function renderFirsatSummary(){
   const el=$("firsatSummary"); if(!el) return;
   const t=firsatTotals();
