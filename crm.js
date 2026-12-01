@@ -4,11 +4,11 @@ const DRIVE_ID = "b!y07j3zs0wUORORx62WJ844NU9RJFZu9JsXYsPHd-SIEociUqeJtSTq6ZENgX
 const CRM_FILE = "01HMEMOXUZW5ZBHFP6IBEKYO5KFYJMBAFM";
 const REHBER_FOLDER_ID = "01HMEMOXRD3AFZOVQW4NBLGY2OPUCEW5JB";
 const WB = `/drives/${DRIVE_ID}/items/${CRM_FILE}/workbook`;
-const COLS = [["d","Date"],["by","Call By"],["ct","Call Type"],["rb","Referral by"],["n","Contact name"],["c1","Column1"],["kt","Contact Type"],["oc","Occupation"],["t","Telephone"],["em","E Mail"],["ad","Adress"],["pb","Price / Budget"],["rf","Reference"],["cma","CMA"],["lu","Listing URL"],["co","Contracted"],["no","Notes"],["k","Keep (Y/N)"],["tf","Touch Frequency"],["tt","Touch Type"],["p","Potential Level"],["nd","Next Action Date"],["na","Next Action Type"],["x","Ek Alan"],["sd","Sözleşme DB"]];
+const COLS = [["d","Date"],["by","Call By"],["ct","Call Type"],["rb","Referral by"],["n","Contact name"],["c1","Column1"],["kt","Contact Type"],["oc","Occupation"],["t","Telephone"],["em","E Mail"],["ad","Adress"],["pb","Price / Budget"],["rf","Reference"],["cma","CMA"],["lu","Listing URL"],["co","Contracted"],["no","Notes"],["k","Keep (Y/N)"],["tf","Touch Frequency"],["tt","Touch Type"],["p","Potential Level"],["nd","Next Action Date"],["na","Next Action Type"],["x","Ek Alan"],["sd","Sözleşme DB"],["ld","Lead"]];
 const POTS = ["VIP","Very High","High","Medium","Low"];
 const SHEET = {soz:"📋 Sözleşme Veritabanı", kira:"🔑 Kiralık Takip", firsat:"🎯 Fırsat Takip"};
 const START = {soz:5, kira:3, firsat:3};
-const LASTC = {soz:"BR", kira:"U", firsat:"K"};
+const LASTC = {soz:"BR", kira:"U", firsat:"N"};
 
 const S = {rows:[], leads:[], contacts:new Map(), sel:null, ct:"", kt:"", p:"", histAll:false, account:null};
 const $ = id => document.getElementById(id);
@@ -81,8 +81,18 @@ function crmRec(c, idx, i){
   });
   return o;
 }
+// one-time: add a "Lead" column at the end of the CRM table (marks records chosen as leads)
+async function ensureLeadCol(rowCount){
+  try{ await graph(`${WB}/tables('CRM')/columns/add`,{method:"POST",body:{index:null, name:"Lead"}}); }
+  catch(e){ if(e && e.code==="redirect") throw e;
+    await graph(`${WB}/tables('CRM')/columns/add`,{method:"POST",body:{index:null, values:[["Lead"], ...Array(Math.max(0,rowCount-1)).fill([""])]}}); }
+}
 async function loadCrm(){
-  const {r, head, idx} = await readCrmTable();
+  let {r, head, idx} = await readCrmTable();
+  if(!head.includes("Lead") && !S.leadColTried){
+    S.leadColTried=true;
+    try{ await ensureLeadCol(r.values.length); ({r, head, idx} = await readCrmTable()); }catch(e){ if(e && e.code==="redirect") throw e; console.error("Lead sütunu eklenemedi", e); }
+  }
   S.crmHead = head; S.crmIdx = idx;
   S.rows = r.values.slice(1).map((c, i) => { const o = crmRec(c, idx, i); o._id = "r" + i; return o; }).filter(o => o.n || o.no);
 }
@@ -435,7 +445,7 @@ function clearForm(keepName){
   setVal("tf",formatTf("8x8",["Ramazan Bayramı","Kurban Bayramı","Yılbaşı"]));   // new people start on 8x8 + holidays
   S.sdTouched=false;
   setVal("n",nm); setVal("d",todayISO()); setVal("nd","");
-  S.ct=""; S.kt=""; S.p=""; $("kN").checked=false;
+  S.ct=""; S.kt=""; S.p=""; $("kN").checked=false; setLeadBox(null);
   $("fTitle").textContent="Yeni kişi"; $("fMeta").textContent="Bilgileri gir, dokunuş planını ve özel günleri seç (hazır önerildi), sonra kaydet. Doğum günü gibi tarihli günleri kayıttan sonra açılan \"Önemli günler\"den eklersin.";
   $("histBox").innerHTML=""; $("ogBox").innerHTML=""; $("docBox").innerHTML=""; $("rehSug").innerHTML=""; $("rehSug").hidden=true; S.pendingPhoto=null; $("dupWarn").classList.add("hidden");
   S.ih=ihEmpty(); S.ihOrig=null; S.ihSrc=""; S.ihFilled=false; S.ihOpen=false; S.ihDirty=false; S.pm=null; S.pmFor=""; renderIh(); renderIhSum();
@@ -447,7 +457,7 @@ function selectContact(key, focusNote=true){
   S.sel=key; S.histAll=false; S.ogOpen=false; S.docOpen=false; S.pendingPhoto=null;
   setVal("n",c.name); { const tp=mobileFirst(telParts(c.t)); setVal("t",tp[0]||""); setVal("t2",tp.slice(1).join(" | ")); } setVal("rf",c.rf); setVal("em",c.em); setVal("tf",c.tf);
   setVal("no",""); setVal("na",""); setVal("nd",""); setVal("pb",""); setVal("ad",""); setVal("d",todayISO());
-  S.ct=""; S.kt=c.kt||""; S.p=c.p||""; $("kN").checked=false;
+  S.ct=""; S.kt=c.kt||""; S.p=c.p||""; $("kN").checked=false; setLeadBox(c);
   $("fTitle").textContent=c.name;
   $("fMeta").textContent=`${c.recs.length} kayıt · son görüşme ${c.lastDate?tr(c.lastDate):"—"}`;
   $("dupWarn").classList.add("hidden");
@@ -571,13 +581,17 @@ async function save(e){
   }
   if(!no && ihChanged()) no="İhtiyaç profili güncellendi";
   if(!no){ $("no").focus(); toast("Görüşme notu gerekli"); return; }
-  const rec={d:$("d").value||todayISO(), by:"Gültekin", ct:S.ct, n, kt:S.kt, t:joinTel($("t").value,$("t2").value), em:$("em").value.trim(), ad:$("ad").value.trim(), pb:$("pb").value.trim(), rf:$("rf").value.trim(), no, k:$("kN").checked?"N":"Y", tf:$("tf").value.trim(), p:S.p, nd:$("nd").value, na:$("na").value.trim()};
+  const rec={d:$("d").value||todayISO(), by:"Gültekin", ct:S.ct, n, kt:S.kt, t:joinTel($("t").value,$("t2").value), em:$("em").value.trim(), ad:$("ad").value.trim(), pb:$("pb").value.trim(), rf:$("rf").value.trim(), no, k:$("kN").checked?"N":"Y", tf:$("tf").value.trim(), p:S.p, nd:$("nd").value, na:$("na").value.trim(), ld:$("lN").checked?"E":""};
   if(carry){ if(!rec.nd && carry.nd) rec.nd=carry.nd; if(!rec.na && carry.na) rec.na=carry.na; if(!S.ct) rec.ct="Plan"; }
   $("saveBtn").disabled=true; $("saveBtn").textContent="Excel'e yazılıyor…";
   try{
     await addCrmRow(rec);
     const key=norm(n);
     toast("Kaydedildi");
+    if(rec.ld==="E"){
+      try{ if(await addLeadIfNew({...rec, n})) toast("Kaydedildi · Lead sayfasına eklendi"); }
+      catch(e3){ console.error(e3); if(e3 && e3.code==="redirect") return; banner(errMsg(e3,"Lead sayfasına eklenemedi (görüşme kaydedildi)")); }
+    }
     if(S.pendingPhoto) afterSavePhoto(n);
     const ihSrcNow=V.used?"Ses notu":S.ihFilled?"Not":"Seçenek";
     vAfterSave(n);
@@ -822,7 +836,44 @@ function calc(d){
   const BP=(d.BP===""||d.BP==null)?0.3:nz(d.BP), BQ=BO*BP, BR=BO-BQ;
   return {AF,BJ,BK,BL,BM,BN,BO,BQ,BR};
 }
-const FORMULA={AF:r=>`IFERROR(AC${r}*(AD${r}+AE${r}),"")`,BJ:r=>`AF${r}`,BK:r=>`IFERROR(BJ${r}*BA${r},0)`,BL:r=>`IFERROR(BJ${r}*BE${r},0)`,BM:r=>`IFERROR(BJ${r}*BI${r},0)`,BN:r=>`BK${r}+BL${r}+BM${r}`,BO:r=>`BJ${r}-BN${r}`,BQ:r=>`BO${r}*BP${r}`,BR:r=>`BO${r}-BQ${r}`,F:r=>`IFERROR(D${r}*E${r},"")`,I:r=>`IFERROR(F${r}*H${r},"")`};
+const FORMULA={AF:r=>`IFERROR(AC${r}*(AD${r}+AE${r}),"")`,BJ:r=>`AF${r}`,BK:r=>`IFERROR(BJ${r}*BA${r},0)`,BL:r=>`IFERROR(BJ${r}*BE${r},0)`,BM:r=>`IFERROR(BJ${r}*BI${r},0)`,BN:r=>`BK${r}+BL${r}+BM${r}`,BO:r=>`BJ${r}-BN${r}`,BQ:r=>`BO${r}*BP${r}`,BR:r=>`BO${r}-BQ${r}`,F:r=>`IFERROR(D${r}*E${r},"")`,I:r=>`IFERROR(F${r}*H${r},"")`,
+  L:r=>`IFERROR(1/(1/LOOKUP(2,1/(CRM[Contact name]=$A${r}),CRM[Date])),"")`,
+  M:r=>`IFERROR(LOOKUP(2,1/(CRM[Contact name]=$A${r}),CRM[Next Action Type])&"","")`,
+  N:r=>`IFERROR(1/(1/LOOKUP(2,1/(CRM[Contact name]=$A${r}),CRM[Next Action Date])),"")`};
+// Lead sayfası (🎯 Fırsat Takip): L/M/N follow the person's latest CRM record
+const FIRSAT_LIVE=[["L","Son Görüşme"],["M","Sonraki Aksiyon"],["N","Aksiyon Tarihi"]];
+async function ensureFirsatLeadCols(){
+  if(S.firsatColsOk) return;
+  const ws=wsPath(SHEET.firsat);
+  const h=await graph(`${ws}/range(address='L2:N2')?$select=values`);
+  const rows=S.firsat.map(d=>d._r);
+  const needHead=String((h.values[0]||[])[0]||"").trim()!=="Son Görüşme";
+  if(needHead){
+    await graph(`${ws}/range(address='L2:N2')`,{method:"PATCH",body:{values:[FIRSAT_LIVE.map(x=>x[1])]}});
+    try{ await graph(`${ws}/range(address='L2:N2')/format/font`,{method:"PATCH",body:{bold:true}}); }catch(e){ if(e && e.code==="redirect") throw e; }
+    const last=START.firsat+599;
+    for(const c of ["L","N"]){ try{ await graph(`${ws}/range(address='${c}${START.firsat}:${c}${last}')`,{method:"PATCH",body:{numberFormat:Array(last-START.firsat+1).fill(["dd.mm.yyyy"])}}); }catch(e){ if(e && e.code==="redirect") throw e; } }
+    for(const r of rows){ await graph(`${ws}/range(address='L${r}:N${r}')`,{method:"PATCH",body:{formulas:[[ "="+FORMULA.L(r), "="+FORMULA.M(r), "="+FORMULA.N(r) ]]}}); }
+  }
+  S.firsatColsOk=true;
+}
+// is this person already on the lead page (open)?
+function leadOf(name, tel){
+  const nk=norm(name), pk=phoneKey(tel||"");
+  return (S.firsat||[]).find(d=>(nk && norm(d.A)===nk) || (pk && phoneKey(d.B||"")===pk)) || null;
+}
+async function addLeadIfNew(rec){
+  if(leadOf(rec.n, rec.t)) return false;
+  const tel=mobileFirst(telParts(rec.t||""))[0]||"";
+  await writeMod("firsat",{A:rec.n, B:tel, G:"🆕 Yeni Lead", H:0.1, K:rec.rf||String(rec.no||"").slice(0,200)},null);
+  await loadMod("firsat"); renderModList("firsat"); saveCache();
+  return true;
+}
+function setLeadBox(c){
+  const on=!!(c && leadOf(c.name, c.t));
+  $("lN").checked=on;
+  $("lLbl").textContent=on?"🎯 Lead listesinde":"🎯 Lead olarak işaretle (Lead sayfasına ekle)";
+}
 
 // ---------- form building ----------
 function fieldHtml(mod,f){
@@ -917,6 +968,10 @@ function showFirsatCalc(){
   const d=readMod("firsat"); const c=firsatCalc(d);
   const f=$("firsat_F"); if(f) f.textContent=d.D?fmtTL(c.F):"—";
   const i=$("firsat_I"); if(i) i.textContent=d.D?fmtTL(c.I):"—";
+  const ct=S.contacts.get(norm(d.A||"")), last=ct?ct.last||{}:{};
+  const l=$("firsat_L"); if(l) l.textContent=ct&&ct.lastDate?tr(ct.lastDate):"—";
+  const m=$("firsat_M"); if(m) m.textContent=last.na||"—";
+  const nn=$("firsat_N"); if(nn) nn.textContent=last.nd?tr(last.nd):"—";
 }
 function updCounts(mod){
   if(mod!=="soz") return;
@@ -963,7 +1018,7 @@ function openMod(mod,id){
     if(!d) $("kira_T").value="🔄 Kiracı Aranıyor";
     renderKiraLink();
   } else {
-    $("firsatTitle").textContent=d?(d.A||"Fırsat"):"Yeni fırsat";
+    $("firsatTitle").textContent=d?(d.A||"Lead"):"Yeni lead";
     $("firsatMeta").textContent=d?[d.C,d.G,d.J?("Beklenen kapanış: "+tr(d.J)):""].filter(Boolean).join(" · "):"Lead bilgilerini gir; durum seçince olasılık otomatik önerilir, istersen elle değiştir.";
     if(!d) $("firsat_G").value="🆕 Yeni Lead", $("firsat_H").value="10";
     showFirsatCalc();
@@ -986,16 +1041,17 @@ function renderModList(mod){
     ? `<button type="button" class="person" data-id="${esc(d._id)}" aria-current="${S.modSel.soz===d._id}"><div class="nm">${esc(d.A||"")} · ${esc(d.E||"")}</div><div class="sub">${esc([d.D, d.R, d.AC?fmtTL(d.AC):"", d.AK].filter(Boolean).join("  ·  "))}</div></button>`
     : mod==="kira"
     ? `<button type="button" class="person" data-id="${esc(d._id)}" aria-current="${S.modSel.kira===d._id}"><div class="nm">${esc(d.A||"")}</div><div class="sub">${esc([d.T, d.F?("Kiracı: "+d.F):"", d.P?fmtTL(d.P):"", d.U?("Sözl. "+d.U):""].filter(Boolean).join("  ·  "))}</div></button>`
-    : `<button type="button" class="person" data-id="${esc(d._id)}" aria-current="${S.modSel.firsat===d._id}"><div class="nm">${esc(d.A||"")}${d.G?`<span class="${d.G==="✅ Kazanıldı"?"pot pot-Low":d.G==="❌ Kaybedildi"?"pot pot-VIP":"pot pot-Medium"}">${esc(d.G)}</span>`:""}</div><div class="sub">${esc([d.C, firsatCalc(d).I?("Ağırlıklı: "+fmtTL(firsatCalc(d).I)):"", d.J?("Kapanış "+tr(d.J)):""].filter(Boolean).join("  ·  "))}</div></button>`
+    : `<button type="button" class="person" data-id="${esc(d._id)}" aria-current="${S.modSel.firsat===d._id}"><div class="nm">${esc(d.A||"")}${d.G?`<span class="${d.G==="✅ Kazanıldı"?"pot pot-Low":d.G==="❌ Kaybedildi"?"pot pot-VIP":"pot pot-Medium"}">${esc(d.G)}</span>`:""}</div><div class="sub">${esc([d.C, firsatCalc(d).I?("Ağırlıklı: "+fmtTL(firsatCalc(d).I)):"", d.J?("Kapanış "+tr(d.J)):"", leadNext(d)].filter(Boolean).join("  ·  "))}</div></button>`
   ).join("") || `<div class="empty">Kayıt yok.</div>`;
   if(mod==="firsat") renderFirsatSummary();
 }
+function leadNext(d){ const ct=S.contacts.get(norm(d.A||"")); const l=ct?ct.last||{}:{}; return l.nd?("Sonraki: "+(l.na||"aksiyon")+" "+tr(l.nd)):""; }
 function renderFirsatSummary(){
   const el=$("firsatSummary"); if(!el) return;
   const t=firsatTotals();
   el.innerHTML = t.total
-    ? `<b>${t.open}</b> açık fırsat (toplam ${t.total}) · Potansiyel komisyon: <b>${fmtTL(t.F)}</b> · Ağırlıklı gelir tahmini: <b>${fmtTL(t.I)}</b>`
-    : `Henüz fırsat kaydı yok. "＋ Yeni fırsat" ile ekleyebilirsin.`;
+    ? `<b>${t.open}</b> açık lead (toplam ${t.total}) · Potansiyel komisyon: <b>${fmtTL(t.F)}</b> · Ağırlıklı gelir tahmini: <b>${fmtTL(t.I)}</b>`
+    : `Henüz lead yok. Görüşme kaydederken "🎯 Lead" kutusunu işaretle ya da "＋ Yeni lead" ile ekle.`;
 }
 
 async function convertFirsatToSoz(id){
@@ -2236,6 +2292,7 @@ async function refresh(manual){
   try{
     await Promise.all([loadCrm(), loadMod("soz"), loadMod("kira"), loadMod("firsat"), loadOg().catch(e=>{ console.error(e); if(e && e.code==="redirect") throw e; }), loadIh().then(saveIhCache).catch(e=>{ console.error(e); if(e && e.code==="redirect") throw e; }), loadPf().catch(e=>{ console.error(e); if(e && e.code==="redirect") throw e; })]);
     S.modsLoaded=true;
+    try{ await ensureFirsatLeadCols(); }catch(e){ if(e && e.code==="redirect") return; console.error("Lead sütunları hazırlanamadı", e); }
     const busy=document.activeElement && ["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName);
     rebuild(); if(!busy){ renderModList("soz"); renderModList("kira"); renderModList("firsat"); }
     saveCache(); syncLbl(); S.lastRefresh=Date.now();
