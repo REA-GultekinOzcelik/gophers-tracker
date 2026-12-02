@@ -383,7 +383,7 @@ function renderW(){
     box.hidden = !sw;
     if(sw){
       const done = weekDates(mon).filter(d => (S.daily[d]||{}).i18 === "Y").length;
-      box.innerHTML = `<div class="actions"><h2>SHIFT · Hafta ${sw.w}/${sw.n}</h2><span class="sub num">${done}/3 oturum</span></div>`
+      box.innerHTML = `<div class="actions"><h2>MREA + SHIFT · Hafta ${sw.w}/${sw.n}</h2><span class="sub num">${done}/3 oturum</span></div>`
         + `<div><b>${esc(sw.t)}</b> <span class="sub">(${esc(sw.p)})</span></div>`
         + `<div class="sub"><b>Sistemine uyarla:</b> ${esc(sw.a)}</div>`
         + `<div class="sub"><b>Haftanın çıktısı:</b> ${esc(sw.o)}</div>`;
