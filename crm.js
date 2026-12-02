@@ -749,9 +749,93 @@ function parseVCards(text){
     const emails=vFieldAll(lines,"EMAIL").map(t=>t.trim()).filter(Boolean);
     const org=vField(lines,"ORG").replace(/;+$/,"").replace(/;/g," ").trim();
     const title=vField(lines,"TITLE").trim();
-    out.push({name:name.trim(),phones:tels,email:emails[0]||"",org,title});
+    const note=vFieldAll(lines,"NOTE").join(" ").replace(/\\n/gi," ").replace(/\\([,;:\\])/g,"$1").trim();
+    out.push({name:name.trim(),phones:tels,email:emails[0]||"",org,title,note});
   }
   return out;
+}
+
+
+// ---------- Rehberden geçmiş aramaları CRM'e aktar ----------
+// 01.06–01.12.2026 arası CRM'e girilemeyen aramalar telefon rehberinde duruyor: kişi kaydedilirken şirket/not
+// alanına portföy ve tarih yazılmış (ör. "Tunç Park 2 D17 10 23.5.2026"). Rehberde olup CRM'de olmayan ve bu
+// aralıkta tarihi olan kişileri listeler; seçilenler eksik alanlar sonradan tamamlanmak üzere CRM'e yazılır.
+const RA_FROM="2026-06-01", RA_TO="2026-12-01";
+S.ra=null;
+function raDates(txt){
+  const out=[]; const re=/(^|[^\d])(\d{1,2})[.\/](\d{1,2})[.\/](\d{4}|\d{2})(?!\d)/g; let m;
+  while((m=re.exec(txt))){ let d=+m[2], mo=+m[3], y=+m[4]; if(y<100) y+=2000;
+    if(mo<1||mo>12||d<1||d>31) continue; const iso=`${y}-${String(mo).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+    const t=new Date(y,mo-1,d); if(t.getMonth()!==mo-1) continue; out.push({iso, raw:m[0].replace(/^[^\d]/,"")}); }
+  return out;
+}
+function raKt(t){
+  const x=norm(t);
+  if(/kiraci|kiralik arayan|kiralik ariyor/.test(x)) return "Kiralık Arayan";
+  if(/mal sahibi|ev sahibi|satici|satiyor/.test(x)) return "Satıcı";
+  if(/kiralik/.test(x)) return "Kiralık Arayan";
+  if(/satilik|alici|aliyor/.test(x)) return "Satılık Arayan";
+  if(/emlak|gayrimenkul|realty|remax|re\/max|coldwell|century 21|\bkw\b/.test(x)) return "Emlakçı";
+  return "";
+}
+function raCandidates(){
+  const names=new Set([...S.contacts.keys()]);
+  const out=[];
+  for(const l of leadPool()){
+    if(names.has(norm(l.name))) continue;
+    const txt=[l.org,l.title,l.note,l.name].filter(Boolean).join(" · ");
+    const ds=raDates(txt).filter(d=>d.iso>=RA_FROM && d.iso<=RA_TO).sort((a,b)=>a.iso.localeCompare(b.iso));
+    if(!ds.length) continue;
+    let rf=[l.org,l.title].filter(Boolean).join(" · ");
+    for(const d of raDates(rf)) rf=rf.replace(d.raw,"");
+    rf=rf.replace(/\s{2,}/g," ").replace(/^[\s·,\-]+|[\s·,\-]+$/g,"").trim();
+    out.push({id:l.id, d:ds[0].iso, name:l.name, tel:l.phone1||"", tel2:l.phone2||"", email:l.email||"", rf, kt:raKt(txt), txt, on:true});
+  }
+  out.sort((a,b)=>a.d.localeCompare(b.d)||a.name.localeCompare(b.name,"tr"));
+  return out;
+}
+function raOpen(){
+  if(!S.leads || !S.leads.length){ banner(S.leadsState==="loading"?"Rehber henüz yükleniyor, birkaç saniye sonra tekrar dene.":"Rehber dosyası bulunamadı (OneDrive › Gophers CRM › Rehber)."); return; }
+  S.ra=raCandidates(); raRender(); $("raBox").classList.remove("hidden"); document.body.style.overflow="hidden";
+}
+function raClose(){ $("raBox").classList.add("hidden"); document.body.style.overflow=""; }
+function raRender(){
+  const L=S.ra||[], n=L.filter(x=>x.on).length;
+  let month="", rows="";
+  for(const c of L){
+    const mo=c.d.slice(0,7); if(mo!==month){ month=mo; rows+=`<h3 class="ra-m">${new Date(c.d+"T12:00").toLocaleDateString("tr-TR",{month:"long",year:"numeric"})} · ${L.filter(x=>x.d.slice(0,7)===mo).length} kişi</h3>`; }
+    rows+=`<label class="ra-row"><input type="checkbox" data-ra="${esc(c.id)}" ${c.on?"checked":""}>
+      <span class="ra-d">${tr(c.d)}</span>
+      <span class="ra-b"><b>${esc(c.name)}</b>${c.kt?` <span class="pot pot-Low">${esc(c.kt)}</span>`:""}<br><span class="sub">${esc([c.tel, c.rf||c.txt].filter(Boolean).join(" · "))}</span></span></label>`;
+  }
+  $("raBody").innerHTML = L.length ? rows : `<p class="hint">Rehberde, CRM'de olmayan ve ${tr(RA_FROM)} - ${tr(RA_TO)} arasında tarih yazılmış kişi bulunamadı.</p>`;
+  $("raSum").textContent=`${L.length} kişi bulundu · ${n} seçili`;
+  $("raGo").textContent=`Seçilenleri CRM'e aktar (${n})`; $("raGo").disabled=!n;
+}
+async function raImport(){
+  const sel=(S.ra||[]).filter(x=>x.on); if(!sel.length) return;
+  const btn=$("raGo"); btn.disabled=true;
+  const head=S.crmHead, idx=S.crmIdx; if(!head){ banner("CRM henüz yüklenmedi"); btn.disabled=false; return; }
+  const toVals=rec=>{ const vals=Array(head.length).fill(""); COLS.forEach(([k],j)=>{ const ix=idx[j]; if(ix<0) return; let v=rec[k]; if(v===""||v==null) return; if((k==="d"||k==="nd") && isISO(v)) v=serial(v); vals[ix]=cellIn(v); }); return vals; };
+  let done=0;
+  try{
+    for(let i=0;i<sel.length;i+=40){
+      const part=sel.slice(i,i+40);
+      const values=part.map(c=>toVals({d:c.d, by:"Gültekin", ct:"Call In", n:c.name, t:[c.tel,c.tel2].filter(Boolean).join(" | "), em:c.email, kt:c.kt, rf:c.rf, no:"Rehberden aktarıldı (eksik bilgiler tamamlanacak): "+c.txt, k:"Y", x:"Rehber aktarımı 12/2026"}));
+      btn.textContent=`Aktarılıyor… ${done}/${sel.length}`;
+      await graph(`${WB}/tables('CRM')/rows/add`,{method:"POST",body:{values}});
+      done+=part.length;
+    }
+    await loadCrm(); rebuild(); saveCache(); syncLbl(); renderToday();
+    toast(`${done} kişi CRM'e aktarıldı`); S.ra=raCandidates(); raRender();
+  }catch(e){ console.error(e); if(e && e.code==="redirect") return; banner(errMsg(e,`Aktarım yarıda kaldı: ${done}/${sel.length} kişi yazıldı`)); await loadCrm().catch(()=>{}); rebuild(); S.ra=raCandidates(); raRender(); }
+}
+function raWire(){
+  $("raOpen").addEventListener("click",raOpen);
+  $("raClose").addEventListener("click",raClose);
+  $("raGo").addEventListener("click",()=>raImport());
+  $("raAll").addEventListener("click",()=>{ const all=(S.ra||[]).every(x=>x.on); (S.ra||[]).forEach(x=>x.on=!all); raRender(); });
+  $("raBody").addEventListener("change",e=>{ const id=e.target.dataset.ra; if(!id) return; const c=(S.ra||[]).find(x=>x.id===id); if(c){ c.on=e.target.checked; const n=S.ra.filter(x=>x.on).length; $("raSum").textContent=`${S.ra.length} kişi bulundu · ${n} seçili`; $("raGo").textContent=`Seçilenleri CRM'e aktar (${n})`; $("raGo").disabled=!n; } });
 }
 
 // ---------- Rehber (phone contacts) → new leads, read straight from OneDrive ----------
@@ -759,7 +843,7 @@ function parseVCards(text){
 // a new export dropped into the folder is picked up automatically the next time Bugün opens.
 async function loadLeads(force){
   const lbl=$("leadImportLbl");
-  let cache={files:{}}; try{ cache=JSON.parse(localStorage.getItem("gc_leads2")||"null")||{files:{}}; }catch(_){}
+  let cache={files:{}}; try{ cache=JSON.parse(localStorage.getItem("gc_leads3")||"null")||{files:{}}; }catch(_){}
   S.leadsState="loading"; S.leadsErr="";
   try{
     if(lbl) lbl.textContent="Rehber kontrol ediliyor…";
@@ -774,22 +858,22 @@ async function loadLeads(force){
       const dl=meta["@microsoft.graph.downloadUrl"]; if(!dl) throw {code:"no_url", message:"indirme linki alınamadı"};
       const resp=await fetch(dl); if(!resp.ok) throw {code:"http_"+resp.status, message:"rehber dosyası indirilemedi"};
       const text=await resp.text();
-      next.files[f.id]={eTag:f.eTag, name:f.name, at:f.createdDateTime, cards:parseVCards(text).map(c=>[c.name,c.phones.slice(0,3),c.email,c.org,c.title])};
+      next.files[f.id]={eTag:f.eTag, name:f.name, at:f.createdDateTime, cards:parseVCards(text).map(c=>[c.name,c.phones.slice(0,3),c.email,c.org,c.title,c.note])};
     }
     cache=next;
-    try{ localStorage.setItem("gc_leads2", JSON.stringify(cache)); }catch(_){}
+    try{ localStorage.setItem("gc_leads3", JSON.stringify(cache)); localStorage.removeItem("gc_leads2"); }catch(_){}
   }catch(e){ console.error(e); if(e && e.code==="redirect") return; S.leadsErr=(e&&(e.message||e.code))||"bilinmeyen hata"; }
   S.leadFiles=Object.values(cache.files).map(f=>({name:f.name, at:f.at})).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
   // build the lead list: one entry per phone, first file wins
   const used=new Set(); const out=[]; let seq=0;
   for(const f of Object.values(cache.files).sort((a,b)=>String(a.at).localeCompare(String(b.at)))){
-    for(const [name,phones,email,org,title] of f.cards){
+    for(const [name,phones,email,org,title,note] of f.cards){
       // drop only true duplicates (same name and phone); shared office numbers must not hide people
       const sig=norm(name)+"|"+(phones.map(phoneKey).filter(Boolean)[0]||"");
       if(used.has(sig)) continue;
       used.add(sig);
       seq++;
-      out.push({id:"lead_"+seq, seq, name, phone1:phones[0]||"", phone2:phones[1]||"", phone3:phones[2]||"", email:email||"", org:org||"", title:title||"", isForeign:isForeignPhone(phones[0]||""), noPhone:!phones.length});
+      out.push({id:"lead_"+seq, seq, name, phone1:phones[0]||"", phone2:phones[1]||"", phone3:phones[2]||"", email:email||"", org:org||"", title:title||"", note:note||"", isForeign:isForeignPhone(phones[0]||""), noPhone:!phones.length});
     }
   }
   S.leads=out; S.leadsState = out.length ? "ready" : (S.leadsErr ? "error" : "empty");
@@ -2455,7 +2539,7 @@ function wire(){
       }catch(e){ console.error(e); }
     });
   }
-  wireOg(); wireDocs(); wireVoice(); wireIh(); wirePf();
+  wireOg(); wireDocs(); wireVoice(); wireIh(); wirePf(); raWire();
   $("tfChips").addEventListener("click",e=>{ const b=e.target.closest(".chip"); if(!b) return; const t=parseTf($("tf").value); $("tf").value=formatTf(t.plan===b.dataset.v?"":b.dataset.v, t.sd); renderPlanChips(); });
   $("sdChips").addEventListener("click",e=>{ const b=e.target.closest(".chip"); if(!b) return; S.sdTouched=true; const t=parseTf($("tf").value); const v=b.dataset.sd; const sd=t.sd.includes(v)?t.sd.filter(x=>x!==v):SD.map(d=>d.id).filter(x=>x===v||t.sd.includes(x)); $("tf").value=formatTf(t.plan, sd); renderPlanChips(); });
   $("photoFile").addEventListener("change",e=>{ const f=e.target.files[0]; e.target.value=""; photoContact(f); });

@@ -15,6 +15,17 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
+#raBox{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:60;display:flex;align-items:flex-start;justify-content:center;padding:16px 10px;overflow:auto}
+#raBox.hidden{display:none}
+.ra-in{max-width:720px;width:100%;padding:14px}
+.ra-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ra-top h2{margin:0;font-size:18px}
+.ra-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}
+.ra-body{max-height:62vh;overflow:auto}
+.ra-m{font-size:13px;margin:12px 0 4px;opacity:.75;text-transform:capitalize}
+.ra-row{display:grid;grid-template-columns:22px 84px 1fr;gap:8px;align-items:start;padding:7px 2px;border-bottom:1px solid rgba(128,128,128,.18);cursor:pointer}
+.ra-d{font-variant-numeric:tabular-nums;opacity:.8}
+
 :root{
   --paper:#F4F6F9; --card:#FFFFFF; --ink:#16202E; --mut:#5E6878; --line:#DDE2EA;
   --navy:#1F3864; --navy-soft:#E6ECF5; --red:#B40101; --red-soft:#FBE7E6;
@@ -327,7 +338,8 @@ pre.ocr{white-space:pre-wrap;font-size:12px;color:var(--mut);background:var(--pa
 </main>
 
 <main id="viewBugun" class="hidden">
-  <div class="today-wrap" style="padding:10px 0 0;display:flex;justify-content:flex-end">
+  <div class="today-wrap" style="padding:10px 0 0;display:flex;justify-content:space-between;align-items:center;gap:8px">
+    <button class="newbtn" id="raOpen" type="button" style="margin:0">📇 Rehberden geçmiş aramaları aktar</button>
     <span class="sync"><span id="leadImportLbl"></span></span>
   </div>
   <div class="today-wrap panel" id="todayBox"></div>
@@ -382,11 +394,20 @@ pre.ocr{white-space:pre-wrap;font-size:12px;color:var(--mut);background:var(--pa
   </div>
 </main>
 <datalist id="contactNames"></datalist>
+<div id="raBox" class="hidden" role="dialog" aria-modal="true" aria-labelledby="raTitle">
+  <div class="ra-in panel">
+    <div class="ra-top"><h2 id="raTitle">Rehberden geçmiş aramalar</h2><button type="button" class="act" id="raClose">Kapat</button></div>
+    <p class="hint" style="margin:0 0 6px">Telefon rehberinde olup CRM'de olmayan ve 01.06.2026 - 01.12.2026 arasında tarih yazılmış kişiler. Tarih ve açıklama rehberdeki şirket/not alanından alınır; eksik bilgileri sonra tamamlarsın. Kayıtlar "Rehber aktarımı 12/2026" etiketiyle yazılır, sonraki aksiyon atanmaz.</p>
+    <div class="ra-bar"><span id="raSum"></span><button type="button" class="act" id="raAll">Tümünü seç / kaldır</button></div>
+    <div id="raBody" class="ra-body"></div>
+    <button type="button" class="act ok" id="raGo" style="width:100%;margin-top:10px">Seçilenleri CRM'e aktar</button>
+  </div>
+</div>
 <script type="application/json" id="schemaJson">{"secs": [{"k": "A", "n": "A — Temel Bilgiler"}, {"k": "B", "n": "B — İlan Bilgileri"}, {"k": "C", "n": "C — Satıcı / Mal Sahibi"}, {"k": "D", "n": "D — Alıcı / Kiracı"}, {"k": "E", "n": "E — Kefil, Ödeme & Kaparo"}, {"k": "F", "n": "F — Fiyat & Komisyon"}, {"k": "G", "n": "G — Tarihler"}, {"k": "H", "n": "H — Durum & Belgeler"}, {"k": "I", "n": "Kira Artışları"}, {"k": "J", "n": "Alıcı Emlakçısı"}, {"k": "K", "n": "Yönlendirme"}, {"k": "L", "n": "Komisyon Dağılımı & Ofis"}], "soz": [{"c": "A", "l": "ID", "s": "A", "t": "text"}, {"c": "B", "l": "Yıl", "s": "A", "t": "num"}, {"c": "C", "l": "Sözleşme Tarihi", "s": "A", "t": "date"}, {"c": "D", "l": "İşlem Türü", "s": "A", "t": "sel"}, {"c": "E", "l": "Portföy Adı / Proje", "s": "A", "t": "text"}, {"c": "F", "l": "Adres", "s": "A", "t": "text"}, {"c": "G", "l": "m² Brüt", "s": "A", "t": "num"}, {"c": "H", "l": "Oda", "s": "A", "t": "text"}, {"c": "I", "l": "İlana Çıkış", "s": "B", "t": "date"}, {"c": "J", "l": "Platform", "s": "B", "t": "text"}, {"c": "K", "l": "İlan No / URL", "s": "B", "t": "text"}, {"c": "L", "l": "İlan Fiyatı (₺)", "s": "B", "t": "money"}, {"c": "M", "l": "İlan Süresi (gün)", "s": "B", "t": "num"}, {"c": "N", "l": "Satıcı / Mal Sahibi", "s": "C", "t": "text"}, {"c": "O", "l": "Satıcı Tel", "s": "C", "t": "text"}, {"c": "P", "l": "Satıcı E-posta", "s": "C", "t": "text"}, {"c": "Q", "l": "Yönlendiren (Satıcı)", "s": "C", "t": "text"}, {"c": "R", "l": "Alıcı / Kiracı Adı", "s": "D", "t": "text"}, {"c": "S", "l": "Alıcı Tel", "s": "D", "t": "text"}, {"c": "T", "l": "Alıcı E-posta", "s": "D", "t": "text"}, {"c": "U", "l": "Meslek", "s": "D", "t": "text"}, {"c": "V", "l": "Yönlendiren (Alıcı)", "s": "D", "t": "text"}, {"c": "W", "l": "Kefil 1 Adı", "s": "E", "t": "text", "k": 1}, {"c": "X", "l": "Kefil 1 Tel", "s": "E", "t": "text", "k": 1}, {"c": "Y", "l": "Kefil 2 Adı", "s": "E", "t": "text", "k": 1}, {"c": "Z", "l": "Kefil 2 Tel", "s": "E", "t": "text", "k": 1}, {"c": "AA", "l": "Ödeme Yöntemi", "s": "E", "t": "text"}, {"c": "AB", "l": "Kaparo (₺) & Tarihi", "s": "E", "t": "text"}, {"c": "AC", "l": "Satış/Kira Fiyatı (₺)", "s": "F", "t": "money"}, {"c": "AD", "l": "Kom. % Satıcı", "s": "F", "t": "pct"}, {"c": "AE", "l": "Kom. % Alıcı", "s": "F", "t": "pct"}, {"c": "AF", "l": "KOMİSYON GELİRİ (₺)", "s": "F", "t": "comp"}, {"c": "AG", "l": "Gerç. %", "s": "F", "t": "pct"}, {"c": "AH", "l": "Tapu / Kira Sözleşmesi", "s": "G", "t": "date"}, {"c": "AI", "l": "Anahtar Teslim", "s": "G", "t": "date"}, {"c": "AJ", "l": "Kira Bitiş / Opsiyon", "s": "G", "t": "date", "k": 1}, {"c": "AK", "l": "DURUM", "s": "H", "t": "sel"}, {"c": "AL", "l": "📎 Cloud Belge Linki", "s": "H", "t": "text"}, {"c": "AM", "l": "1. Kira Artışı", "s": "I", "t": "money", "k": 1}, {"c": "AN", "l": "2.Kira Artışı", "s": "I", "t": "money", "k": 1}, {"c": "AO", "l": "3. Kira Artışı", "s": "I", "t": "money", "k": 1}, {"c": "AP", "l": "4. Kira Artışı", "s": "I", "t": "money", "k": 1}, {"c": "AQ", "l": "5. Kira Artışı", "s": "I", "t": "money", "k": 1}, {"c": "AR", "l": "6. Kira Artışı", "s": "I", "t": "money", "k": 1}, {"c": "AS", "l": "7. Kira Artışı", "s": "I", "t": "money", "k": 1}, {"c": "AT", "l": "8. Kira Artışı", "s": "I", "t": "money", "k": 1}, {"c": "AU", "l": "9. Kira Artışı", "s": "I", "t": "money", "k": 1}, {"c": "AV", "l": "10. Kira Artışı", "s": "I", "t": "money", "k": 1}, {"c": "AW", "l": "Alıcı Emlakçısı Adı", "s": "J", "t": "text"}, {"c": "AX", "l": "Alıcı Emlakçısı Ofis", "s": "J", "t": "text"}, {"c": "AY", "l": "Alıcı Emlakçısı Tel", "s": "J", "t": "text"}, {"c": "AZ", "l": "Alıcı Emlakçısı E-posta", "s": "J", "t": "text"}, {"c": "BA", "l": "Alıcı Emlakçısı Pay %", "s": "J", "t": "pct"}, {"c": "BB", "l": "Yönlendiren Adı (Satıcı)", "s": "K", "t": "text"}, {"c": "BC", "l": "Yönlendiren Ofis (Satıcı)", "s": "K", "t": "text"}, {"c": "BD", "l": "Yönlendiren Tel (Satıcı)", "s": "K", "t": "text"}, {"c": "BE", "l": "Yönlendiren Pay % (Satıcı)", "s": "K", "t": "pct"}, {"c": "BF", "l": "Yönlendiren Adı (Alıcı)", "s": "K", "t": "text"}, {"c": "BG", "l": "Yönlendiren Ofis (Alıcı)", "s": "K", "t": "text"}, {"c": "BH", "l": "Yönlendiren Tel (Alıcı)", "s": "K", "t": "text"}, {"c": "BI", "l": "Yönlendiren Pay % (Alıcı)", "s": "K", "t": "pct"}, {"c": "BJ", "l": "Brüt Komisyon (₺)", "s": "L", "t": "comp"}, {"c": "BK", "l": "Alıcı Emlakçı Ödemesi (₺)", "s": "L", "t": "comp"}, {"c": "BL", "l": "Yönlendirme Ödemesi S. (₺)", "s": "L", "t": "comp"}, {"c": "BM", "l": "Yönlendirme Ödemesi A. (₺)", "s": "L", "t": "comp"}, {"c": "BN", "l": "Toplam 3.Taraf Ödemeleri (₺)", "s": "L", "t": "comp"}, {"c": "BO", "l": "NET Komisyon - Bana Kalan (₺)", "s": "L", "t": "comp"}, {"c": "BP", "l": "Ofis Kesintisi % (varsayılan %30 elle değiştir)", "s": "L", "t": "pct"}, {"c": "BQ", "l": "Ofis Ödemesi (₺)", "s": "L", "t": "comp"}, {"c": "BR", "l": "SERBEST KALAN NET GELİR (₺)", "s": "L", "t": "comp"}], "kira": [{"c": "A", "l": "Portföy Adı", "t": "text"}, {"c": "B", "l": "Adres", "t": "text"}, {"c": "C", "l": "m²", "t": "num"}, {"c": "D", "l": "Mal Sahibi", "t": "text"}, {"c": "E", "l": "Mal Sah. Tel", "t": "text"}, {"c": "F", "l": "Kiracı 1 Adı", "t": "text"}, {"c": "G", "l": "Kiracı 1 Tel", "t": "text"}, {"c": "H", "l": "Kiracı 1 TC (Kimlik)", "t": "text"}, {"c": "I", "l": "Kiracı 1 Doğum", "t": "date"}, {"c": "J", "l": "Kiracı 2 Adı", "t": "text"}, {"c": "K", "l": "Kiracı 2 Tel", "t": "text"}, {"c": "L", "l": "Kefil Adı", "t": "text"}, {"c": "M", "l": "Kefil Tel", "t": "text"}, {"c": "N", "l": "Kefil TC", "t": "text"}, {"c": "O", "l": "Kefil İkametgah", "t": "text"}, {"c": "P", "l": "Kira (₺/ay)", "t": "money"}, {"c": "Q", "l": "Kira Başlangıç", "t": "date"}, {"c": "R", "l": "Kira Bitiş", "t": "date"}, {"c": "S", "l": "Depozito (₺)", "t": "money"}, {"c": "T", "l": "Durum", "t": "sel"}, {"c": "U", "l": "None", "t": "sel"}], "firsat": [{"c": "A", "l": "Ad Soyad / Lead", "t": "text"}, {"c": "B", "l": "Telefon", "t": "text"}, {"c": "C", "l": "Tür", "t": "sel"}, {"c": "D", "l": "Tahmini Değer (₺)", "t": "money"}, {"c": "E", "l": "Komisyon %", "t": "pct"}, {"c": "F", "l": "Tahmini Komisyon (₺)", "t": "comp"}, {"c": "G", "l": "Durum", "t": "sel"}, {"c": "H", "l": "Olasılık %", "t": "pct"}, {"c": "I", "l": "Ağırlıklı Gelir Tahmini (₺)", "t": "comp"}, {"c": "J", "l": "Beklenen Kapanış", "t": "date"}, {"c": "K", "l": "Not", "t": "text"}, {"c": "L", "l": "Son Görüşme", "t": "comp"}, {"c": "M", "l": "Sonraki Aksiyon", "t": "comp"}, {"c": "N", "l": "Aksiyon Tarihi", "t": "comp"}]}</script>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
 <script src="msal-browser.min.js"></script>
 <script src="config.js?v=202610182016"></script>
-<script src="crm.js?v=202612021415"></script>
+<script src="crm.js?v=202612022300"></script>
 </body>
 </html>
