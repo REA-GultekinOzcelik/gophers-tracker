@@ -761,7 +761,8 @@ function parseVCards(text){
 // alanına portföy ve tarih yazılmış (ör. "Tunç Park 2 D17 10 23.5.2026"). Rehberde olup CRM'de olmayan ve bu
 // aralıkta tarihi olan kişileri listeler; seçilenler eksik alanlar sonradan tamamlanmak üzere CRM'e yazılır.
 const RA_FROM="2026-06-01", RA_TO="2026-12-01";
-S.ra=null;
+S.ra=null; S.raAllDates=true;     // varsayılan: rehberdeki tüm tarihli kayıtlar; istenirse yalnız 01.06-01.12.2026
+const raFrom=()=>S.raAllDates?"2000-01-01":RA_FROM, raTo=()=>S.raAllDates?todayISO():RA_TO;
 function raDates(txt){
   const out=[]; const re=/(^|[^\d])(\d{1,2})[.\/](\d{1,2})[.\/](\d{4}|\d{2})(?!\d)/g; let m;
   while((m=re.exec(txt))){ let d=+m[2], mo=+m[3], y=+m[4]; if(y<100) y+=2000;
@@ -783,13 +784,15 @@ function raCandidates(){
   const out=[];
   for(const l of leadPool()){
     if(names.has(norm(l.name))) continue;
+    const mob=[l.phone1,l.phone2,l.phone3].filter(p=>p && trMobile(p));     // sadece cep telefonu (05xx); santral/sabit hat ve yabancı numaralar gelmez
+    if(!mob.length) continue;
     const txt=[l.org,l.title,l.note,l.name].filter(Boolean).join(" · ");
-    const ds=raDates(txt).filter(d=>d.iso>=RA_FROM && d.iso<=RA_TO).sort((a,b)=>a.iso.localeCompare(b.iso));
+    const ds=raDates(txt).filter(d=>d.iso>=raFrom() && d.iso<=raTo()).sort((a,b)=>a.iso.localeCompare(b.iso));
     if(!ds.length) continue;
     let rf=[l.org,l.title].filter(Boolean).join(" · ");
     for(const d of raDates(rf)) rf=rf.replace(d.raw,"");
     rf=rf.replace(/\s{2,}/g," ").replace(/^[\s·,\-]+|[\s·,\-]+$/g,"").trim();
-    out.push({id:l.id, d:ds[0].iso, name:l.name, tel:l.phone1||"", tel2:l.phone2||"", email:l.email||"", rf, kt:raKt(txt), txt, on:true});
+    out.push({id:l.id, d:ds[0].iso, name:l.name, tel:mob[0], tel2:mob[1]||"", email:l.email||"", rf, kt:raKt(txt), txt, on:true});
   }
   out.sort((a,b)=>a.d.localeCompare(b.d)||a.name.localeCompare(b.name,"tr"));
   return out;
@@ -808,7 +811,8 @@ function raRender(){
       <span class="ra-d">${tr(c.d)}</span>
       <span class="ra-b"><b>${esc(c.name)}</b>${c.kt?` <span class="pot pot-Low">${esc(c.kt)}</span>`:""}<br><span class="sub">${esc([c.tel, c.rf||c.txt].filter(Boolean).join(" · "))}</span></span></label>`;
   }
-  $("raBody").innerHTML = L.length ? rows : `<p class="hint">Rehberde, CRM'de olmayan ve ${tr(RA_FROM)} - ${tr(RA_TO)} arasında tarih yazılmış kişi bulunamadı.</p>`;
+  $("raBody").innerHTML = L.length ? rows : `<p class="hint">Rehberde, CRM'de olmayan, cep telefonu olan ve ${S.raAllDates?"tarih yazılmış":tr(RA_FROM)+" - "+tr(RA_TO)+" arasında tarih yazılmış"} kişi bulunamadı.</p>`;
+  $("raRange").textContent=S.raAllDates?"Sadece 01.06-01.12.2026":"Tüm tarihler";
   $("raSum").textContent=`${L.length} kişi bulundu · ${n} seçili`;
   $("raGo").textContent=`Seçilenleri CRM'e aktar (${n})`; $("raGo").disabled=!n;
 }
@@ -834,6 +838,7 @@ function raWire(){
   $("raOpen").addEventListener("click",raOpen);
   $("raClose").addEventListener("click",raClose);
   $("raGo").addEventListener("click",()=>raImport());
+  $("raRange").addEventListener("click",()=>{ S.raAllDates=!S.raAllDates; S.ra=raCandidates(); raRender(); });
   $("raAll").addEventListener("click",()=>{ const all=(S.ra||[]).every(x=>x.on); (S.ra||[]).forEach(x=>x.on=!all); raRender(); });
   $("raBody").addEventListener("change",e=>{ const id=e.target.dataset.ra; if(!id) return; const c=(S.ra||[]).find(x=>x.id===id); if(c){ c.on=e.target.checked; const n=S.ra.filter(x=>x.on).length; $("raSum").textContent=`${S.ra.length} kişi bulundu · ${n} seçili`; $("raGo").textContent=`Seçilenleri CRM'e aktar (${n})`; $("raGo").disabled=!n; } });
 }

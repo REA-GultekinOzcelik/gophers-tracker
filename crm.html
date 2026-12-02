@@ -397,8 +397,8 @@ pre.ocr{white-space:pre-wrap;font-size:12px;color:var(--mut);background:var(--pa
 <div id="raBox" class="hidden" role="dialog" aria-modal="true" aria-labelledby="raTitle">
   <div class="ra-in panel">
     <div class="ra-top"><h2 id="raTitle">Rehberden geçmiş aramalar</h2><button type="button" class="act" id="raClose">Kapat</button></div>
-    <p class="hint" style="margin:0 0 6px">Telefon rehberinde olup CRM'de olmayan ve 01.06.2026 - 01.12.2026 arasında tarih yazılmış kişiler. Tarih ve açıklama rehberdeki şirket/not alanından alınır; eksik bilgileri sonra tamamlarsın. Kayıtlar "Rehber aktarımı 12/2026" etiketiyle yazılır, sonraki aksiyon atanmaz.</p>
-    <div class="ra-bar"><span id="raSum"></span><button type="button" class="act" id="raAll">Tümünü seç / kaldır</button></div>
+    <p class="hint" style="margin:0 0 6px">Telefon rehberinde olup CRM'de olmayan, cep telefonu (05xx) olan ve şirket/not alanına tarih yazılmış kişiler. Santral ve sabit hat numaraları gelmez. Tarih ve açıklama rehberdeki şirket/not alanından alınır; eksik bilgileri sonra tamamlarsın. Kayıtlar "Rehber aktarımı 12/2026" etiketiyle yazılır, sonraki aksiyon atanmaz.</p>
+    <div class="ra-bar"><span id="raSum"></span><span><button type="button" class="act" id="raRange">Sadece 01.06-01.12.2026</button> <button type="button" class="act" id="raAll">Tümünü seç / kaldır</button></span></div>
     <div id="raBody" class="ra-body"></div>
     <button type="button" class="act ok" id="raGo" style="width:100%;margin-top:10px">Seçilenleri CRM'e aktar</button>
   </div>
@@ -408,6 +408,6 @@ pre.ocr{white-space:pre-wrap;font-size:12px;color:var(--mut);background:var(--pa
 </div>
 <script src="msal-browser.min.js"></script>
 <script src="config.js?v=202610182016"></script>
-<script src="crm.js?v=202612022300"></script>
+<script src="crm.js?v=202612022310"></script>
 </body>
 </html>
