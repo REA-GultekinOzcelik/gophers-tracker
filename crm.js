@@ -142,7 +142,8 @@ function banner(msg){ const b=$("banner"); if(!msg){b.classList.add("hidden");re
 // ---------- data model ----------
 function rebuild(){
   const map=new Map();
-  const sorted=[...S.rows].sort((a,b)=>((a.d||"").localeCompare(b.d||"")||a.seq-b.seq));
+  const td=todayISO(), dk=r=>(r.d && r.d>td) ? td : (r.d||"");      // future-dated rows (typos) must not outrank today's "Arandı"
+  const sorted=[...S.rows].sort((a,b)=>(dk(a).localeCompare(dk(b))||a.seq-b.seq));
   for(const r of sorted){
     if(!r.n) continue;
     const key=norm(r.n); if(!key) continue;
@@ -2487,6 +2488,7 @@ async function refresh(manual){
     await Promise.all([loadCrm(), loadMod("soz"), loadMod("kira"), loadMod("firsat"), loadOg().catch(e=>{ console.error(e); if(e && e.code==="redirect") throw e; }), loadIh().then(saveIhCache).catch(e=>{ console.error(e); if(e && e.code==="redirect") throw e; }), loadPf().catch(e=>{ console.error(e); if(e && e.code==="redirect") throw e; }), loadPa().catch(e=>{ console.error(e); if(e && e.code==="redirect") throw e; })]);
     S.modsLoaded=true;
     try{ await ensureFirsatLeadCols(); }catch(e){ if(e && e.code==="redirect") return; console.error("Lead sütunları hazırlanamadı", e); }
+    ensureEngine().catch(e=>{ console.error("Liste Motoru onarılamadı", e); });
     const busy=document.activeElement && ["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName);
     rebuild(); if(!busy){ renderModList("soz"); renderModList("kira"); renderModList("firsat"); }
     saveCache(); syncLbl(); S.lastRefresh=Date.now();
@@ -2497,6 +2499,41 @@ async function refresh(manual){
     console.error(err); if(err && err.code==="redirect") return;
     $("syncLbl").textContent="Excel okunamadı"; banner(errMsg(err,"Excel okunamadı"));
   }
+}
+
+
+// ---------- "⚙ Liste Motoru" repair ----------
+// The Excel "📞 Bugün Aranacaklar" sheet reads CRM rows by number (INDEX(…, row)), but the engine used relative
+// references that shift when a CRM row is deleted: after a delete every engine row pointed one CRM row off, so people
+// already marked "Arandı" kept showing (or the wrong person was shown). Rewrite the engine so each row reads its CRM row
+// by ROW() (immune to deletes). Runs once per session; skips when already fixed.
+const ENG_SHEET="⚙ Liste Motoru", ENG_FIRST=4, ENG_LAST=2003, CRM_WS="'👥 CRM Veritabanı'";
+function engRow(r){
+  const X=c=>`INDEX(${CRM_WS}!$${c}:$${c},ROW())`;
+  return [
+    `=ROW()`,
+    `=AND(${X("E")}<>"",ISNUMBER(${X("V")}),COUNTIF(INDEX(${CRM_WS}!$E:$E,ROW()+1):INDEX(${CRM_WS}!$E:$E,6000),${X("E")})=0,${X("R")}<>"N",ISERROR(SEARCH("olumsuz",${X("W")})))`,
+    `=IF(B${r},INT(${X("V")})-TODAY(),"")`,
+    `=IF(B${r},IF(C${r}<-7,2,IF(C${r}<=0,1,IF(C${r}<=7,3,0))),0)`,
+    `=IFERROR(MATCH(${X("U")},{"VIP","Very High","High","Medium","Low"},0),6)`,
+    `=IF(D${r}=1,INT(${X("V")})+A${r}/100000,"")`,
+    `=IF(D${r}=2,E${r}*100000+(99999-INT(${X("V")}))+A${r}/100000,"")`,
+    `=IF(D${r}=3,INT(${X("V")})+A${r}/100000,"")`,
+    `=SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(LEFT(${X("I")}&"",FIND("|",${X("I")}&"|")-1)," ",""),"+",""),"(",""),")",""),"-",""),UNICHAR(8237),""),UNICHAR(8236),"")`
+  ];
+}
+async function ensureEngine(){
+  if(S.engineOk) return;
+  const ws=wsPath(ENG_SHEET);
+  const cur=await graph(`${ws}/range(address='B${ENG_FIRST}')?$select=formulas`);
+  if(String(((cur.formulas||[])[0]||[])[0]||"").includes("ROW()")){ S.engineOk=true; return; }
+  for(let r0=ENG_FIRST; r0<=ENG_LAST; r0+=200){
+    const r1=Math.min(ENG_LAST, r0+199), f=[];
+    for(let r=r0;r<=r1;r++) f.push(engRow(r));
+    await graph(`${ws}/range(address='A${r0}:I${r1}')`,{method:"PATCH",body:{formulas:f}});
+  }
+  S.engineOk=true;
+  toast("Bugün Aranacaklar listesi onarıldı");
 }
 
 // ---------- stale-version guard (iPhone home-screen apps keep old pages) ----------
