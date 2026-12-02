@@ -2009,12 +2009,34 @@ function paFormHtml(f){
     <div class="row"><div class="f"><label for="pa_d">Tarih</label><input id="pa_d" type="date" value="${esc(e.d||todayISO())}"></div></div>
     ${kan?`<span class="lab">Kanal</span><div class="chips">${kan.map(v=>`<button type="button" class="chip" data-pa-k="kanal" data-v="${esc(v)}" aria-pressed="${e.kanal===v}">${esc(v)}</button>`).join("")}</div>`:""}
     ${person?`<div class="row"><div class="f"><label for="pa_kisi">Kişi</label><input id="pa_kisi" list="contactNames" value="${esc(e.kisi||"")}" placeholder="Ad soyad"></div>
-      <div class="f"><label for="pa_tel">Telefon</label><input id="pa_tel" inputmode="tel" value="${esc(e.tel||"")}"></div></div>`:""}
+      <div class="f"><label for="pa_tel">Telefon</label><input id="pa_tel" inputmode="tel" value="${esc(e.tel||"")}"></div></div>
+      <p class="hint" id="pa_crm" style="margin-top:-4px">${paCrmHint(e)}</p>`:""}
     ${money?`<div class="row"><div class="f"><label for="pa_tutar">${k==="fiyat"?"Yeni fiyat":"Teklif tutarı"} (${esc(f.pb)})</label><input id="pa_tutar" inputmode="decimal" value="${esc(e.tutar===""||e.tutar==null?"":ihFmt(e.tutar))}"></div></div>`:""}
     ${k==="teklif"?`<span class="lab">Durum</span><div class="chips">${PA_TDUR.map(v=>`<button type="button" class="chip" data-pa-k="tdur" data-v="${esc(v)}" aria-pressed="${e.tdur===v}">${esc(v)}</button>`).join("")}</div>`:""}
     <div class="f"><label for="pa_not">${k==="gosterim"?"Geri bildirim / not":"Not"}</label><input id="pa_not" value="${esc(e.not||"")}"></div>
     ${person?`<p class="hint">İsim ya da telefon girersen kişi CRM'e de kaydedilir (${f.it==="Kiralık"?"Kiralık":"Satılık"} Arayan, referans: ${esc(f.ad)}).</p>`:""}
     <div class="qbtns"><button type="button" class="act ok" data-pa-save="1">Kaydet</button><button type="button" class="act" data-pa-cancel="1">Vazgeç</button></div></div>`;
+}
+// CRM lookup while typing a caller: by exact/normalized name, else by phone
+function paFindContact(name, tel){
+  const c=name?S.contacts.get(norm(name)):null; if(c) return c;
+  const pk=phoneKey(tel||""); return pk?[...S.contacts.values()].find(x=>x.pk===pk)||null:null;
+}
+function paCrmHint(e){
+  const c=paFindContact(e.kisi, e.tel); if(!c) return (e.kisi||e.tel)?"Yeni kişi: kaydedince CRM'e eklenecek.":"";
+  const l=c.last||{};
+  return "✓ CRM'de kayıtlı: "+esc([c.kt, c.p, c.lastDate?"son görüşme "+tr(c.lastDate):"", l.rf].filter(Boolean).join(" · "));
+}
+function paAutofill(src){
+  const e=S.paEd; if(!e) return; const ki=$("pa_kisi"), te=$("pa_tel"); if(!ki||!te) return;
+  const c=src==="tel"?paFindContact("", te.value):paFindContact(ki.value.trim(), "");
+  if(c){
+    if(src!=="tel" && !te.value.trim()){ const t=mobileFirst(telParts(c.t||""))[0]||""; te.value=t; }
+    if(src==="tel" && !ki.value.trim()) ki.value=c.name;
+    if(src!=="tel" && ki.value.trim()!==c.name) ki.value=c.name;
+  }
+  e.kisi=ki.value.trim(); e.tel=te.value.trim();
+  const h=$("pa_crm"); if(h) h.innerHTML=paCrmHint(e);
 }
 function paRead(){ const e=S.paEd; if(!e) return e; const v=id=>{ const el=$(id); return el?el.value.trim():undefined; };
   const d=v("pa_d"); if(d!==undefined) e.d=d; const ki=v("pa_kisi"); if(ki!==undefined) e.kisi=ki; const te=v("pa_tel"); if(te!==undefined) e.tel=te;
@@ -2228,6 +2250,8 @@ function wirePf(){
     if(g.dataset.multi){ const i=d[key].indexOf(v); if(i>=0) d[key].splice(i,1); else d[key].push(v); } else d[key]=d[key]===v&&key!=="durum"&&key!=="it"&&key!=="pb"?"":v;
     renderPfForm();
   });
+  $("pfForm").addEventListener("input",e=>{ if(e.target.id==="pa_kisi"){ const v=e.target.value.trim(); if(S.contacts.get(norm(v))) paAutofill("kisi"); else { const h=$("pa_crm"); if(h && S.paEd){ S.paEd.kisi=v; h.innerHTML=paCrmHint({kisi:v,tel:$("pa_tel").value}); } } } });
+  $("pfForm").addEventListener("change",e=>{ if(e.target.id==="pa_kisi") paAutofill("kisi"); if(e.target.id==="pa_tel") paAutofill("tel"); });
   $("pfForm").addEventListener("change",e=>{ if(e.target.id==="pf_fiyat"){ const n=ihNum(e.target.value); if(n!=="") e.target.value=ihFmt(n); } });
   $("pfRates").addEventListener("click",()=>{ const r=rates(); const u=prompt("1 USD kaç TL?",r.USD); if(u===null) return; const eu=prompt("1 EUR kaç TL?",r.EUR); if(eu===null) return;
     try{ localStorage.setItem("gc_rates",JSON.stringify({USD:Number(String(u).replace(",","."))||r.USD,EUR:Number(String(eu).replace(",","."))||r.EUR})); }catch(_){} renderRatesLbl(); renderPfList(); if(S.pfEd) renderPfForm(); });
