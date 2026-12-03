@@ -1353,7 +1353,9 @@ function sozReminders(){
     if(active && base && !endingSoon){
       let y=Number(t.slice(0,4)); let ann=y+base.slice(4); if(dayDiff(ann)<-7){ y++; ann=y+base.slice(4); }
       const yrs=y-Number(base.slice(0,4)); const dd=dayDiff(ann);
-      if(yrs>0 && dd>=-7 && dd<=30) out.push({dd,kind:`Kira artışı (${yrs}. yıl)`,title:d.E,sub:[d.R?"Kiracı: "+d.R:"", d.AC?"Mevcut kira: "+fmtTL(d.AC):"", "Yıldönümü "+tr(ann)].filter(Boolean).join(" · "),mod:"soz",id:d._id});
+      // o yılın artışı sözleşmede girilmişse ("1. Kira Artışı" … "10. Kira Artışı") hatırlatma kapanır
+      const ART=["AM","AN","AO","AP","AQ","AR","AS","AT","AU","AV"], done=yrs>=1 && yrs<=10 && d[ART[yrs-1]]!=="" && d[ART[yrs-1]]!=null;
+      if(yrs>0 && !done && dd>=-7 && dd<=30) out.push({dd,kind:`Kira artışı (${yrs}. yıl)`,title:d.E,sub:[d.R?"Kiracı: "+d.R:"", d.AC?"Mevcut kira: "+fmtTL(d.AC):"", "Yıldönümü "+tr(ann), `Artışı girince kapanır: "${yrs}. Kira Artışı"`].filter(Boolean).join(" · "),mod:"soz",id:d._id});
     }
   }
   for(const k of S.kira){
