@@ -164,6 +164,7 @@ function rebuild(){
   const rfs=new Set(); S.rows.forEach(r=>r.rf&&rfs.add(r.rf));
   $("rfList").innerHTML=[...rfs].slice(-400).map(v=>`<option value="${esc(v)}">`).join("");
   $("contactNames").innerHTML=[...map.values()].map(c=>`<option value="${esc(c.name)}">`).join("");
+  buildAllNames();
   buildChips();
   renderResults(); renderToday();
 }
@@ -397,6 +398,42 @@ function renderResults(){
   }
 }
 // phone-contacts search (all Rehber entries not already in CRM by phone)
+// ---------- tek noktadan kişi bulma: önce CRM, yoksa telefon rehberi ----------
+// Her formdaki isim/telefon alanı bunu kullanır: isim yazılınca telefon (ve e-posta, şirket) gelir; telefon yazılınca isim gelir.
+function personLookup(name, tel){
+  const nk=norm(name||""), pk=phoneKey(tel||"");
+  let c=nk?S.contacts.get(nk):null;
+  if(!c && pk) c=[...S.contacts.values()].find(x=>x.pk===pk)||null;
+  if(c){ const l=c.last||{}; return {src:"crm", name:c.name, tel:mobileFirst(telParts(c.t||""))[0]||c.t||"", tels:c.t||"", em:c.em||l.em||"", oc:c.oc||l.oc||"", kt:c.kt||"", c}; }
+  const leads=S.leads||[];
+  let l=nk?leads.find(x=>norm(x.name)===nk):null;
+  if(!l && pk) l=leads.find(x=>[x.phone1,x.phone2,x.phone3].some(p=>p && phoneKey(p)===pk))||null;
+  if(l){ const ph=mobileFirst([l.phone1,l.phone2,l.phone3].filter(Boolean)); return {src:"rehber", name:l.name, tel:ph[0]||"", tels:ph.join(" | "), em:l.email||"", oc:l.org||"", kt:"", l}; }
+  return null;
+}
+// isim + telefon alan çiftine otomatik doldurma bağla (boş olan alan doldurulur, dolu olana dokunulmaz)
+function bindPerson(nameEl, telEl, opt={}){
+  if(!nameEl || nameEl.dataset.pb) return; nameEl.dataset.pb="1";
+  if(!nameEl.getAttribute("list")) nameEl.setAttribute("list","allNames");
+  const fill=src=>{
+    const p=src==="tel"?personLookup("", telEl&&telEl.value):personLookup(nameEl.value.trim(),"");
+    if(!p) return;
+    if(src!=="tel" && telEl && !telEl.value.trim()) telEl.value=p.tel;
+    if(src==="tel" && !nameEl.value.trim()) nameEl.value=p.name;
+    if(opt.mail && !opt.mail.value.trim() && p.em) opt.mail.value=p.em;
+    if(opt.org && !opt.org.value.trim() && p.oc) opt.org.value=p.oc;
+    if(opt.after) opt.after(p);
+  };
+  nameEl.addEventListener("change",()=>fill("name"));
+  if(telEl) telEl.addEventListener("change",()=>fill("tel"));
+}
+function buildAllNames(){
+  const dl=$("allNames"); if(!dl) return;
+  const seen=new Set(), out=[];
+  for(const c of S.contacts.values()){ const k=norm(c.name); if(k && !seen.has(k)){ seen.add(k); out.push(c.name); } }
+  for(const l of (S.leads||[])){ const k=norm(l.name); if(k && !seen.has(k)){ seen.add(k); out.push(l.name); } }
+  dl.innerHTML=out.map(n=>`<option value="${esc(n)}">`).join("");
+}
 function rehberSearch(q){
   const leads=S.leads||[]; if(!leads.length) return [];
   const nq=norm(q), dq=digits(q), toks=nq.split(" ").filter(Boolean);
@@ -883,7 +920,7 @@ async function loadLeads(force){
       out.push({id:"lead_"+seq, seq, name, phone1:phones[0]||"", phone2:phones[1]||"", phone3:phones[2]||"", email:email||"", org:org||"", title:title||"", note:note||"", isForeign:isForeignPhone(phones[0]||""), noPhone:!phones.length});
     }
   }
-  S.leads=out; S.leadsState = out.length ? "ready" : (S.leadsErr ? "error" : "empty");
+  S.leads=out; S.leadsState = out.length ? "ready" : (S.leadsErr ? "error" : "empty"); buildAllNames();
   if(S.contacts.size) syncLbl();
   if($("q").value) renderResults();
   if($("n").value && !S.sel) rehberSuggest();
@@ -1041,7 +1078,7 @@ function fieldHtml(mod,f){
   const ro = (mod==="soz" && (f.c==="A"||f.c==="B")) ? " readonly" : "";
   const type = f.t==="date" ? "date" : "text";
   const im = (f.t==="money"||f.t==="num"||f.t==="pct") ? ` inputmode="decimal"` : "";
-  const list = PERSON[mod].includes(f.c) ? ` list="contactNames"` : LISTS[f.c]&&mod==="soz" ? ` list="dl_${f.c}"` : "";
+  const list = PERSON[mod].includes(f.c) ? ` list="allNames"` : LISTS[f.c]&&mod==="soz" ? ` list="dl_${f.c}"` : "";
   const suf = f.t==="pct" ? `<span class="suf">%</span>` : f.t==="money" ? `<span class="suf">₺</span>` : "";
   return `<div class="f"${k}>${lab}<div class="inwrap"><input id="${id}" type="${type}"${im}${list}${ro}>${suf}</div></div>`;
 }
@@ -1089,8 +1126,11 @@ function onModInput(mod,e){
     if(["D","E","H","G","R"].includes(col)) showFirsatCalc();
   }
   if(e.type==="change" && PAIRS[mod][col]){
-    const c=S.contacts.get(norm(e.target.value));
-    if(c){ const [tel,mail]=PAIRS[mod][col]; if(tel && !$(mod+"_"+tel).value) $(mod+"_"+tel).value=c.t||""; if(mail && $(mod+"_"+mail) && !$(mod+"_"+mail).value) $(mod+"_"+mail).value=c.em||""; }
+    const p=personLookup(e.target.value,"");
+    if(p){ const [tel,mail]=PAIRS[mod][col]; if(tel && !$(mod+"_"+tel).value) $(mod+"_"+tel).value=p.tel||""; if(mail && $(mod+"_"+mail) && !$(mod+"_"+mail).value) $(mod+"_"+mail).value=p.em||""; }
+  }
+  if(e.type==="change"){   // telefon yazılınca isim
+    for(const [nc,[tc]] of Object.entries(PAIRS[mod])){ if(tc===col){ const ne=$(mod+"_"+nc); if(ne && !ne.value.trim()){ const p=personLookup("",e.target.value); if(p) ne.value=p.name; } } }
   }
   if(mod==="kira" && col==="U") renderKiraLink();
   updCounts(mod);
@@ -2154,7 +2194,7 @@ function paFormHtml(f){
     <div class="row"><div class="f"><label for="pa_d">Tarih</label><input id="pa_d" type="date" value="${esc(e.d||todayISO())}"></div></div>
     ${kan?`<span class="lab">Kanal</span><div class="chips">${kan.map(v=>`<button type="button" class="chip" data-pa-k="kanal" data-v="${esc(v)}" aria-pressed="${e.kanal===v}">${esc(v)}</button>`).join("")}</div>`:""}
     ${person?`<span class="lab">Arayan</span><div class="chips">${[["kiraci","Kiracı adayı"],["alici","Alıcı adayı"]].map(([v,l])=>`<button type="button" class="chip" data-pa-k="niyet" data-v="${v}" aria-pressed="${paNiyet(e,f)===v}">${l}</button>`).join("")}</div>`:""}
-    ${person?`<div class="row"><div class="f"><label for="pa_kisi">Kişi</label><input id="pa_kisi" list="contactNames" value="${esc(e.kisi||"")}" placeholder="Ad soyad"></div>
+    ${person?`<div class="row"><div class="f"><label for="pa_kisi">Kişi</label><input id="pa_kisi" list="allNames" value="${esc(e.kisi||"")}" placeholder="Ad soyad"></div>
       <div class="f"><label for="pa_tel">Telefon</label><input id="pa_tel" inputmode="tel" value="${esc(e.tel||"")}"></div></div>
       <p class="hint" id="pa_crm" style="margin-top:-4px">${paCrmHint(e)}</p>`:""}
     ${money?`<div class="row"><div class="f"><label for="pa_tutar">${k==="fiyat"?"Yeni fiyat":"Teklif tutarı"} (${esc(f.pb)})</label><input id="pa_tutar" inputmode="decimal" value="${esc(e.tutar===""||e.tutar==null?"":ihFmt(e.tutar))}"></div></div>`:""}
@@ -2168,14 +2208,17 @@ function paFindContact(name, tel){
   const c=name?S.contacts.get(norm(name)):null; if(c) return c;
   const pk=phoneKey(tel||""); return pk?[...S.contacts.values()].find(x=>x.pk===pk)||null:null;
 }
+function paFindRehber(name, tel){ const p=personLookup(name, tel); return p && p.src==="rehber" ? p : null; }
 function paCrmHint(e){
-  const c=paFindContact(e.kisi, e.tel); if(!c) return (e.kisi||e.tel)?"Yeni kişi: kaydedince CRM'e eklenecek.":"";
+  const c=paFindContact(e.kisi, e.tel);
+  if(!c){ const r=paFindRehber(e.kisi, e.tel); if(r) return "📇 Telefon rehberinde kayıtlı (CRM'de yok): kaydedince CRM'e eklenecek."; return (e.kisi||e.tel)?"Yeni kişi: kaydedince CRM'e eklenecek.":""; }
   const l=c.last||{};
   return "✓ CRM'de kayıtlı: "+esc([c.kt, c.p, c.lastDate?"son görüşme "+tr(c.lastDate):"", l.rf].filter(Boolean).join(" · "));
 }
 function paAutofill(src){
   const e=S.paEd; if(!e) return; const ki=$("pa_kisi"), te=$("pa_tel"); if(!ki||!te) return;
-  const c=src==="tel"?paFindContact("", te.value):paFindContact(ki.value.trim(), "");
+  let c=src==="tel"?paFindContact("", te.value):paFindContact(ki.value.trim(), "");
+  if(!c){ const r=src==="tel"?paFindRehber("", te.value):paFindRehber(ki.value.trim(), ""); if(r) c={name:r.name, t:r.tels||r.tel}; }
   if(c){
     if(src!=="tel" && !te.value.trim()){ const t=mobileFirst(telParts(c.t||""))[0]||""; te.value=t; }
     if(src==="tel" && !ki.value.trim()) ki.value=c.name;
@@ -2331,7 +2374,7 @@ function renderPfForm(){
     <div class="f"><span class="lab">Para birimi</span>${pfChips("pb",IH_OPT.pb)}</div>
     <div class="f"><span class="lab">Özellikler (olanları seç)</span>${pfChips("feat",IH_FEAT,true)}</div>
     <div class="f"><label for="pf_url">İlan URL</label><input id="pf_url" value="${esc(d.url)}"></div>
-    <div class="row"><div class="f"><label for="pf_sahip">Mal sahibi</label><input id="pf_sahip" value="${esc(d.sahip)}"></div>
+    <div class="row"><div class="f"><label for="pf_sahip">Mal sahibi</label><input id="pf_sahip" list="allNames" autocomplete="off" value="${esc(d.sahip)}"></div>
       <div class="f"><label for="pf_stel">Mal sahibi tel</label><input id="pf_stel" inputmode="tel" value="${esc(d.stel)}"></div></div>
     <details class="sec" open><summary>📌 Süreç tarihleri</summary>
       <div class="row"><div class="f"><label for="pf_yetki">Yetki sözleşmesi</label><input id="pf_yetki" type="date" value="${esc(d.yetki||"")}"></div>
@@ -2344,6 +2387,7 @@ function renderPfForm(){
     <div class="row"><div class="f"><label for="pf_soz">Sözleşme ID</label><input id="pf_soz" value="${esc(d.soz)}" placeholder="2026-101"></div></div>
     <div class="f"><label for="pf_not">Not</label><textarea id="pf_not">${esc(d.not)}</textarea></div>
     <button class="save" id="pfSave" type="submit">Kaydet</button>`;
+  bindPerson($("pf_sahip"), $("pf_stel"));
 }
 function pfRead(){ const d=S.pfEd; d.ad=$("pf_ad").value.trim(); d.mah=$("pf_mah").value.trim(); d.m2=ihNum($("pf_m2").value); d.fiyat=ihNum($("pf_fiyat").value); d.url=$("pf_url").value.trim(); d.sahip=$("pf_sahip").value.trim(); d.stel=$("pf_stel").value.trim(); d.soz=$("pf_soz").value.trim(); d.not=$("pf_not").value.trim();
   for(const [k,id] of [["yetki","pf_yetki"],["ybitis","pf_ybitis"],["ilan","pf_ilan"],["kapora","pf_kapora"]]){ const el=$(id); if(el) d[k]=el.value||""; }
@@ -2391,7 +2435,7 @@ function wirePf(){
   $("pfList").addEventListener("click",e=>{ const b=e.target.closest("[data-pf]"); if(b) openPf(b.dataset.pf); });
   $("pfForm").addEventListener("submit",savePf);
   $("lN").addEventListener("change",showLeadRef);
-  $("lrN").addEventListener("change",()=>{ const c=S.contacts.get(norm($("lrN").value)); if(c){ if(!$("lrT").value) $("lrT").value=mobileFirst(telParts(c.t||""))[0]||""; if(!$("lrO").value) $("lrO").value=c.oc||(c.last&&c.last.oc)||""; } });
+  bindPerson($("lrN"), $("lrT"), {org:$("lrO")});
   $("pfForm").addEventListener("keydown",e=>{ if(e.key==="Enter" && /^pa_/.test(e.target.id||"")){ e.preventDefault(); const b=$("pfForm").querySelector("[data-pa-save]"); if(b) b.click(); } });
   $("pfForm").addEventListener("click",e=>{
     if(e.target.id==="pfBack"){ document.body.classList.remove("editing"); return; }
@@ -2405,7 +2449,7 @@ function wirePf(){
     if(g.dataset.multi){ const i=d[key].indexOf(v); if(i>=0) d[key].splice(i,1); else d[key].push(v); } else d[key]=d[key]===v&&key!=="durum"&&key!=="it"&&key!=="pb"?"":v;
     renderPfForm();
   });
-  $("pfForm").addEventListener("input",e=>{ if(e.target.id==="pa_kisi"){ const v=e.target.value.trim(); if(S.contacts.get(norm(v))) paAutofill("kisi"); else { const h=$("pa_crm"); if(h && S.paEd){ S.paEd.kisi=v; h.innerHTML=paCrmHint({kisi:v,tel:$("pa_tel").value}); } } } });
+  $("pfForm").addEventListener("input",e=>{ if(e.target.id==="pa_kisi"){ const v=e.target.value.trim(); if(S.contacts.get(norm(v)) || paFindRehber(v,"")) paAutofill("kisi"); else { const h=$("pa_crm"); if(h && S.paEd){ S.paEd.kisi=v; h.innerHTML=paCrmHint({kisi:v,tel:$("pa_tel").value}); } } } });
   $("pfForm").addEventListener("change",e=>{ if(e.target.id==="pa_kisi") paAutofill("kisi"); if(e.target.id==="pa_tel") paAutofill("tel"); });
   $("pfForm").addEventListener("change",e=>{ if(e.target.id==="pf_fiyat"){ const n=ihNum(e.target.value); if(n!=="") e.target.value=ihFmt(n); } });
   $("pfRates").addEventListener("click",()=>{ const r=rates(); const u=prompt("1 USD kaç TL?",r.USD); if(u===null) return; const eu=prompt("1 EUR kaç TL?",r.EUR); if(eu===null) return;
