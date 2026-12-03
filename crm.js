@@ -893,6 +893,21 @@ async function loadLeads(force){
 
 // ================= MODULES: Sözleşme & Kira Takip =================
 const SCH = JSON.parse(document.getElementById("schemaJson").textContent);
+// Lead türleri: portföy tarafı (satıcı/kiralayan) + müşteri tarafı (alıcı/kiracı/yatırımcı)
+const LEAD_TYPES=[["Satıcı tarafı (portföy)",["SATIŞ","VİLLA SATIŞ","ARSA/ARAZİ SATIŞ","TİCARİ SATIŞ","ENDÜSTRİYEL SATIŞ","PROJE SATIŞ","DEVİR"]],
+  ["Kiralayan tarafı (portföy)",["KİRA","VİLLA KİRA","ARSA/ARAZİ KİRA","TİCARİ KİRA","ENDÜSTRİYEL KİRA"]],
+  ["Alıcı",["ALICI KONUT","ALICI VİLLA","ALICI ARSA/ARAZİ","ALICI TİCARİ","ALICI ENDÜSTRİYEL","ALICI PROJE"]],
+  ["Kiracı",["KİRACI KONUT","KİRACI VİLLA","KİRACI TİCARİ","KİRACI ENDÜSTRİYEL"]],
+  ["Yatırımcı",["YATIRIMCI"]]];
+const isBuyerLead=c=>/^(ALICI|KİRACI|YATIRIMCI)/.test(String(c||""));
+// alıcı/kiracı lead'i sözleşmeye aktarılırken sözleşme türüne çevrilir
+function leadToSozType(c){
+  c=String(c||""); if(!isBuyerLead(c)) return c;
+  if(c==="YATIRIMCI") return "SATIŞ";
+  const kira=c.startsWith("KİRACI"), rest=c.replace(/^(ALICI|KİRACI)\s*/,"");
+  const pre={"KONUT":"","VİLLA":"VİLLA ","ARSA/ARAZİ":"ARSA/ARAZİ ","TİCARİ":"TİCARİ ","ENDÜSTRİYEL":"ENDÜSTRİYEL ","PROJE":"PROJE "}[rest]??"";
+  return kira ? (pre==="PROJE "?"KİRA":pre+"KİRA") : pre+"SATIŞ";
+}
 const SOZ_TYPES=["SATIŞ","VİLLA SATIŞ","ARSA/ARAZİ SATIŞ","TİCARİ SATIŞ","ENDÜSTRİYEL SATIŞ","PROJE SATIŞ","KİRA","VİLLA KİRA","ARSA/ARAZİ KİRA","TİCARİ KİRA","ENDÜSTRİYEL KİRA","DEVİR"];
 const KIRA_TYPES=["KİRA","VİLLA KİRA","ARSA/ARAZİ KİRA","TİCARİ KİRA","ENDÜSTRİYEL KİRA","DEVİR"];
 const SOZ_DURUM=["🟡 Devam Ediyor","✅ Tamamlandı","❌ İptal"];
@@ -1020,6 +1035,7 @@ function fieldHtml(mod,f){
     if(mod==="soz"&&f.c==="D") opts=SOZ_TYPES; else if(mod==="soz"&&f.c==="AK") opts=SOZ_DURUM; else if(mod==="kira"&&f.c==="T") opts=KIRA_DURUM;
     else if(mod==="firsat"&&f.c==="C") opts=SOZ_TYPES; else if(mod==="firsat"&&f.c==="G") opts=FIRSAT_DURUM;
     if(mod==="kira"&&f.c==="U") return `<div class="f"${k}>${lab}<select id="${id}"></select></div>`;
+    if(mod==="firsat"&&f.c==="C") return `<div class="f"${k}>${lab}<select id="${id}"><option value="">Seç…</option>${LEAD_TYPES.map(([g,o])=>`<optgroup label="${esc(g)}">${o.map(x=>`<option>${esc(x)}</option>`).join("")}</optgroup>`).join("")}</select></div>`;
     return `<div class="f"${k}>${lab}<select id="${id}"><option value="">Seç…</option>${opts.map(o=>`<option>${esc(o)}</option>`).join("")}</select></div>`;
   }
   const ro = (mod==="soz" && (f.c==="A"||f.c==="B")) ? " readonly" : "";
@@ -1160,7 +1176,7 @@ function openMod(mod,id){
     $("firsatMeta").textContent=d?[d.C,d.G,d.J?("Beklenen kapanış: "+tr(d.J)):""].filter(Boolean).join(" · "):"Lead bilgilerini gir; durum seçince olasılık otomatik önerilir, istersen elle değiştir.";
     if(!d) $("firsat_G").value="🆕 Yeni Lead", $("firsat_H").value="10";
     showFirsatCalc();
-    $("firsatExtra").innerHTML = (d && d.G==="✅ Kazanıldı" ? `<div class="linkcard">Yetki sözleşmesi alındıysa portföy kartını aç; süreç takibi (aramalar, gösterimler, teklifler) orada.<br><button type="button" class="linkbtn" data-firsat-pf="${esc(d._id)}">🏠 Portföye Dönüştür ›</button></div>` : "") + (d ? `<div class="linkcard">Sözleşme imzalandı mı? Bilgileri Sözleşme sekmesine aktarabilirsin.<br><button type="button" class="linkbtn" data-firsat-convert="${esc(d._id)}">📋 Sözleşmeye Aktar ›</button></div>` : "");
+    $("firsatExtra").innerHTML = (d && d.G==="✅ Kazanıldı" && !isBuyerLead(d.C) ? `<div class="linkcard">Yetki sözleşmesi alındıysa portföy kartını aç; süreç takibi (aramalar, gösterimler, teklifler) orada.<br><button type="button" class="linkbtn" data-firsat-pf="${esc(d._id)}">🏠 Portföye Dönüştür ›</button></div>` : "") + (d ? `<div class="linkcard">Sözleşme imzalandı mı? Bilgileri Sözleşme sekmesine aktarabilirsin.<br><button type="button" class="linkbtn" data-firsat-convert="${esc(d._id)}">📋 Sözleşmeye Aktar ›</button></div>` : "");
   }
   $(mod+"Del").innerHTML = d ? `<span class="delwrap" data-id="${esc(d._id)}"><button type="button" class="del">Bu kaydı sil</button></span>` : "";
   updCounts(mod); renderModList(mod);
@@ -1196,7 +1212,7 @@ function renderFirsatSummary(){
 async function convertFirsatToSoz(id){
   const d=S.firsat.find(x=>x._id===id); if(!d) return;
   showView("s"); openMod("soz",null);
-  if(d.C) $("soz_D").value=d.C;
+  if(d.C) $("soz_D").value=leadToSozType(d.C);
   if(d.A) $("soz_R").value=d.A;
   if(d.B) $("soz_S").value=d.B;
   if(d.D) $("soz_AC").value=fmtNum(d.D,0);
