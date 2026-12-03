@@ -2137,13 +2137,14 @@ function paFormHtml(f){
   return `<div class="qa" style="margin:8px 0">
     <div class="row"><div class="f"><label for="pa_d">Tarih</label><input id="pa_d" type="date" value="${esc(e.d||todayISO())}"></div></div>
     ${kan?`<span class="lab">Kanal</span><div class="chips">${kan.map(v=>`<button type="button" class="chip" data-pa-k="kanal" data-v="${esc(v)}" aria-pressed="${e.kanal===v}">${esc(v)}</button>`).join("")}</div>`:""}
+    ${person?`<span class="lab">Arayan</span><div class="chips">${[["kiraci","Kiracı adayı"],["alici","Alıcı adayı"]].map(([v,l])=>`<button type="button" class="chip" data-pa-k="niyet" data-v="${v}" aria-pressed="${paNiyet(e,f)===v}">${l}</button>`).join("")}</div>`:""}
     ${person?`<div class="row"><div class="f"><label for="pa_kisi">Kişi</label><input id="pa_kisi" list="contactNames" value="${esc(e.kisi||"")}" placeholder="Ad soyad"></div>
       <div class="f"><label for="pa_tel">Telefon</label><input id="pa_tel" inputmode="tel" value="${esc(e.tel||"")}"></div></div>
       <p class="hint" id="pa_crm" style="margin-top:-4px">${paCrmHint(e)}</p>`:""}
     ${money?`<div class="row"><div class="f"><label for="pa_tutar">${k==="fiyat"?"Yeni fiyat":"Teklif tutarı"} (${esc(f.pb)})</label><input id="pa_tutar" inputmode="decimal" value="${esc(e.tutar===""||e.tutar==null?"":ihFmt(e.tutar))}"></div></div>`:""}
     ${k==="teklif"?`<span class="lab">Durum</span><div class="chips">${PA_TDUR.map(v=>`<button type="button" class="chip" data-pa-k="tdur" data-v="${esc(v)}" aria-pressed="${e.tdur===v}">${esc(v)}</button>`).join("")}</div>`:""}
     <div class="f"><label for="pa_not">${k==="gosterim"?"Geri bildirim / not":"Not"}</label><input id="pa_not" value="${esc(e.not||"")}"></div>
-    ${person?`<p class="hint">İsim ya da telefon girersen kişi CRM'e de kaydedilir (${f.it==="Kiralık"?"Kiralık":"Satılık"} Arayan, referans: ${esc(f.ad)}).</p>`:""}
+    ${person?`<p class="hint">İsim ya da telefon girersen kişi CRM'e de kaydedilir (${paNiyet(e,f)==="alici"?"Satılık":"Kiralık"} Arayan, referans: ${esc(f.ad)}).</p>`:""}
     <div class="qbtns"><button type="button" class="act ok" data-pa-save="1">Kaydet</button><button type="button" class="act" data-pa-cancel="1">Vazgeç</button></div></div>`;
 }
 // CRM lookup while typing a caller: by exact/normalized name, else by phone
@@ -2167,13 +2168,15 @@ function paAutofill(src){
   e.kisi=ki.value.trim(); e.tel=te.value.trim();
   const h=$("pa_crm"); if(h) h.innerHTML=paCrmHint(e);
 }
+// kiralık portföyü arayan biri aslında alıcı olabilir (mal sahibi satmayı da düşünüyorsa): kayıtta seçilir
+function paNiyet(e,f){ return e && e.niyet ? e.niyet : (f && f.it==="Kiralık" ? "kiraci" : "alici"); }
 function paRead(){ const e=S.paEd; if(!e) return e; const v=id=>{ const el=$(id); return el?el.value.trim():undefined; };
   const d=v("pa_d"); if(d!==undefined) e.d=d; const ki=v("pa_kisi"); if(ki!==undefined) e.kisi=ki; const te=v("pa_tel"); if(te!==undefined) e.tel=te;
   const tu=v("pa_tutar"); if(tu!==undefined) e.tutar=ihNum(tu); const no=v("pa_not"); if(no!==undefined) e.not=no; return e; }
 function paClick(ev){
   const t=ev.target, f=S.pfEd; if(!f || f.i<0) return false;
   const b=t.closest("[data-pa]"); if(b){ ev.preventDefault(); pfRead(); const k=b.dataset.pa; S.paEd=(S.paEd&&S.paEd.olay===k)?null:{olay:k, d:todayISO(), kanal:"", tdur:k==="teklif"?"Bekliyor":"", tutar:k==="fiyat"?f.fiyat:""}; renderPfForm(); setTimeout(()=>{ const i=$("pa_kisi")||$("pa_tutar")||$("pa_not"); if(i) i.focus({preventScroll:true}); },30); return true; }
-  const c=t.closest("[data-pa-k]"); if(c){ ev.preventDefault(); paRead(); const key=c.dataset.paK; S.paEd[key]=S.paEd[key]===c.dataset.v?"":c.dataset.v; pfRead(); renderPfForm(); return true; }
+  const c=t.closest("[data-pa-k]"); if(c){ ev.preventDefault(); paRead(); const key=c.dataset.paK; S.paEd[key]=(key!=="niyet" && S.paEd[key]===c.dataset.v)?"":c.dataset.v; pfRead(); renderPfForm(); return true; }
   if(t.closest("[data-pa-cancel]")){ ev.preventDefault(); S.paEd=null; pfRead(); renderPfForm(); return true; }
   if(t.closest("[data-pa-all]")){ ev.preventDefault(); S.paAll=!S.paAll; pfRead(); renderPfForm(); return true; }
   const sv=t.closest("[data-pa-save]"); if(sv){ ev.preventDefault(); paRead(); sv.disabled=true; sv.textContent="Kaydediliyor…"; paSave().catch(()=>{}); return true; }
@@ -2187,14 +2190,14 @@ async function paAdd(e, f, withCrm){
   let crm="";
   if(withCrm && PA_PERSON.includes(e.olay) && (e.kisi||e.tel)){
     const pk=phoneKey(e.tel||""), ex=(e.kisi&&S.contacts.get(norm(e.kisi))) || (pk?[...S.contacts.values()].find(c=>c.pk===pk):null);
-    const kira=f.it==="Kiralık";
+    const kira=paNiyet(e,f)!=="alici";
     const next={ilan:[2,"Geri dön, gösterim teklif et"], sosyal:[2,"Geri dön, gösterim teklif et"], gosterim:[1,"Gösterim geri bildirimi al"], teklif:[1,"Teklif takibi"]}[e.olay];
-    const note=[paLbl(e.olay)+(e.kanal?" ("+e.kanal+")":""), f.ad, e.tutar!==""&&e.tutar!=null?ihFmt(e.tutar)+" "+f.pb+(e.tdur?" · "+e.tdur:""):"", e.not].filter(Boolean).join(" · ");
-    await addCrmRow({d:e.d||todayISO(), by:"Gültekin", ct:e.olay==="gosterim"?"Face to Face":e.olay==="teklif"?"Teklif":"Call In", n:ex?ex.name:(e.kisi||("İsimsiz "+e.tel)), t:e.tel||(ex?ex.t:""), kt:ex&&ex.kt?ex.kt:(kira?"Kiralık Arayan":"Satılık Arayan"), rf:f.ad, p:ex?ex.p:"", tf:ex?ex.tf:"", no:note, k:"Y", nd:addDays(e.d||todayISO(),next[0]), na:next[1]});
+    const note=[paLbl(e.olay)+(e.kanal?" ("+e.kanal+")":""), f.it==="Kiralık"&&!kira?"alıcı adayı":(f.it!=="Kiralık"&&kira?"kiracı adayı":""), f.ad, e.tutar!==""&&e.tutar!=null?ihFmt(e.tutar)+" "+f.pb+(e.tdur?" · "+e.tdur:""):"", e.not].filter(Boolean).join(" · ");
+    await addCrmRow({d:e.d||todayISO(), by:"Gültekin", ct:e.olay==="gosterim"?"Face to Face":e.olay==="teklif"?"Teklif":"Call In", n:ex?ex.name:(e.kisi||("İsimsiz "+e.tel)), t:e.tel||(ex?ex.t:""), kt:e.niyet?(kira?"Kiralık Arayan":"Satılık Arayan"):(ex&&ex.kt?ex.kt:(kira?"Kiralık Arayan":"Satılık Arayan")), rf:f.ad, p:ex?ex.p:"", tf:ex?ex.tf:"", no:note, k:"Y", nd:addDays(e.d||todayISO(),next[0]), na:next[1]});
     crm="E";
   }
   const dt=isISO(e.d)?serial(e.d):serial(todayISO());
-  await graph(`${WB}/tables('${PA_TABLE}')/rows/add`,{method:"POST",body:{values:[[dt, f.id, cellIn(f.ad), paLbl(e.olay), e.kanal||"", cellIn(e.kisi||""), cellIn(e.tel||""), e.tutar===""||e.tutar==null?"":Number(e.tutar), (e.tutar===""||e.tutar==null)?"":f.pb, e.tdur||"", cellIn(e.not||""), crm]]}});
+  await graph(`${WB}/tables('${PA_TABLE}')/rows/add`,{method:"POST",body:{values:[[dt, f.id, cellIn(f.ad), paLbl(e.olay), e.kanal||"", cellIn(e.kisi||""), cellIn(e.tel||""), e.tutar===""||e.tutar==null?"":Number(e.tutar), (e.tutar===""||e.tutar==null)?"":f.pb, e.tdur||"", cellIn([PA_PERSON.includes(e.olay)&&((paNiyet(e,f)==="alici")!==(f.it!=="Kiralık"))?(paNiyet(e,f)==="alici"?"[Alıcı adayı]":"[Kiracı adayı]"):"", e.not||""].filter(Boolean).join(" ")), crm]]}});
   await loadPa();
   return crm;
 }
