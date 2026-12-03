@@ -2246,14 +2246,18 @@ function paReport(f){
 }
 function firsatToPf(id){
   const d=S.firsat.find(x=>x._id===id); if(!d) return;
-  const ex=S.pf.find(p=>norm(p.sahip)===norm(d.A));
+  const own=String(d.A||"").split(/\s+[-–—]\s+/)[0];
+  const ex=S.pf.find(p=>norm(p.sahip)===norm(d.A) || (norm(p.sahip)===norm(own) && phoneKey(p.stel||"")===phoneKey(d.B||"") && phoneKey(d.B||"")));
   showView("o");
   if(ex){ openPf(ex.id); banner(`${d.A} için portföy zaten var: ${ex.ad||ex.id}`); return; }
   S.pfSel=null; S.paEd=null;
-  S.pfEd={...pfEmpty(), sahip:d.A||"", stel:d.B||"", it:/kira/i.test(d.C||"")?"Kiralık":"Satılık", fiyat:typeof d.D==="number"?d.D:ihNum(d.D||""), not:d.K||""};
+  // "Alper Aydınalp - Park Mozaik" → mal sahibi "Alper Aydınalp", portföy adı "Park Mozaik"; "KİRA" (Türkçe İ) da kiralık sayılır
+  const parts=String(d.A||"").split(/\s+[-–—]\s+/), it=/kira/.test(norm(d.C||""))?"Kiralık":"Satılık";
+  const owner=parts[0].trim(), site=parts.slice(1).join(" - ").trim();
+  S.pfEd={...pfEmpty(), sahip:owner, stel:d.B||"", it, ad:site?site+" "+it:"", mah:site, fiyat:typeof d.D==="number"?d.D:ihNum(d.D||""), not:d.K||""};
   renderPfForm(); renderPfList(); document.body.classList.add("editing");
   banner(`"${d.A}" lead bilgileri yeni portföy kartına aktarıldı. Portföy adını, ilan bilgilerini ve yetki tarihini kontrol edip Kaydet'e bas.`);
-  setTimeout(()=>{ const i=$("pf_ad"); if(i) i.focus(); },50);
+  setTimeout(()=>{ const i=$("pf_ad"); if(i){ i.focus(); i.scrollIntoView({block:"center"}); } },50);
 }
 // ---------- Portföy sekmesi ----------
 function pfEmpty(){ return {i:-1,id:"",durum:"Aktif",ad:"",it:"Satılık",bolge:"",mah:"",tip:"Daire",oda:"",m2:"",fiyat:"",pb:"TL",feat:[],url:"",sahip:"",stel:"",soz:"",not:"",yetki:todayISO(),ybitis:"",ilan:"",plat:[],ilkFiyat:"",kapora:""}; }
