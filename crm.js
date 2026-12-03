@@ -1176,7 +1176,7 @@ function openMod(mod,id){
     $("firsatMeta").textContent=d?[d.C,d.G,d.J?("Beklenen kapanış: "+tr(d.J)):""].filter(Boolean).join(" · "):"Lead bilgilerini gir; durum seçince olasılık otomatik önerilir, istersen elle değiştir.";
     if(!d) $("firsat_G").value="🆕 Yeni Lead", $("firsat_H").value="10";
     showFirsatCalc();
-    $("firsatExtra").innerHTML = (d && d.G==="✅ Kazanıldı" && !isBuyerLead(d.C) ? `<div class="linkcard">Yetki sözleşmesi alındıysa portföy kartını aç; süreç takibi (aramalar, gösterimler, teklifler) orada.<br><button type="button" class="linkbtn" data-firsat-pf="${esc(d._id)}">🏠 Portföye Dönüştür ›</button></div>` : "") + (d ? `<div class="linkcard">Sözleşme imzalandı mı? Bilgileri Sözleşme sekmesine aktarabilirsin.<br><button type="button" class="linkbtn" data-firsat-convert="${esc(d._id)}">📋 Sözleşmeye Aktar ›</button></div>` : "");
+    $("firsatExtra").innerHTML = (d && !isBuyerLead(d.C) ? `<div class="linkcard">Yetki sözleşmesi alındıysa portföy kartını aç; lead "Kazanıldı" olarak işaretlenir. Süreç takibi (aramalar, gösterimler, teklifler) portföy kartında.<br><button type="button" class="linkbtn" data-firsat-pf="${esc(d._id)}">🏠 Portföye Dönüştür ›</button></div>` : "") + (d ? `<div class="linkcard">Sözleşme imzalandı mı? Bilgileri Sözleşme sekmesine aktarabilirsin.<br><button type="button" class="linkbtn" data-firsat-convert="${esc(d._id)}">📋 Sözleşmeye Aktar ›</button></div>` : "");
   }
   $(mod+"Del").innerHTML = d ? `<span class="delwrap" data-id="${esc(d._id)}"><button type="button" class="del">Bu kaydı sil</button></span>` : "";
   updCounts(mod); renderModList(mod);
@@ -2265,6 +2265,7 @@ function paReport(f){
 }
 function firsatToPf(id){
   const d=S.firsat.find(x=>x._id===id); if(!d) return;
+  if(d.G!=="✅ Kazanıldı"){ (async()=>{ try{ await writeMod("firsat",{...d,G:"✅ Kazanıldı",H:1},d); await loadMod("firsat"); renderModList("firsat"); renderToday(); saveCache(); }catch(e){ console.error(e); } })(); }
   const own=String(d.A||"").split(/\s+[-–—]\s+/)[0];
   const ex=S.pf.find(p=>norm(p.sahip)===norm(d.A) || (norm(p.sahip)===norm(own) && phoneKey(p.stel||"")===phoneKey(d.B||"") && phoneKey(d.B||"")));
   showView("o");
